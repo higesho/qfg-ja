@@ -23,7 +23,7 @@
 <p class="tag">Steam 版「Quest for Glory Collection」に入っている「Quest for Glory II: Trial by Fire」を日本語で遊べるようにする、非公式のファンメイド日本語化パッチです。
 人物の台詞や地の文、入力した命令への返事、メニュー、キャラクター作成とキャラクターシート、持ち物やセーブの画面、タイトルのメニューを日本語で表示します。
 ゲームのフォルダに DLL を一つ置くだけで日本語になり、消せば英語に戻ります。</p>
-<p><a class="dl" href="https://github.com/higesho/qfg-ja/releases/tag/qfg2-v1.0">ダウンロード（GitHub）</a></p>
+<p><a class="dl" href="https://github.com/higesho/qfg-ja/releases/tag/qfg2-v1.1">ダウンロード（GitHub）</a></p>
 </section>
 
 <div class="text">
@@ -32,7 +32,8 @@
 <p>シュピールブルクを救った勇者は、商人アブドゥラたちと魔法の絨毯に乗って、砂漠の都シャピールにやって来ます。
 町は炎や風のエレメンタルに次々と襲われ、隣の都ラセイルでは正しいエミールが姿を消していました。
 前作の勇者を引き継ぐことも、新しい勇者を作ることもできます。</p>
-<p>操作は、キーボードで英語の命令（look、talk to、ask about など）を打ち込むパーサー式です。命令は英語のまま入力し、返事が日本語で表示されます。</p>
+<p>操作は、キーボードで英語の命令（look、talk to、ask about など）を打ち込むパーサー式です。命令は英語のまま入力し、返事が日本語で表示されます。
+F12 キーか右クリックで、命令を日本語の一覧から選んで入力することもできます。</p>
 </div>
 
 <h2>画面</h2>
@@ -40,6 +41,7 @@
   <figure><img src="img/title.png" alt="クエスト・フォー・グローリーIIのタイトル画面。巻物のメニューが日本語になっている" loading="lazy"><figcaption>タイトル</figcaption></figure>
   <figure><img src="img/plaza.png" alt="シャピールの広場で、屋台の主人アリチカの台詞が日本語で出ている画面" loading="lazy"><figcaption>シャピールの広場</figcaption></figure>
   <figure><img src="img/inn.png" alt="宿屋でアブドゥラの台詞が日本語で出ている画面" loading="lazy"><figcaption>カッタの尻尾亭</figcaption></figure>
+  <figure><img src="img/pick.png" alt="宿屋で命令の一覧を開いた画面。左に見る・探す・話すなどの動詞、右に料理やカレーなどの物が並んでいる" loading="lazy"><figcaption>命令の一覧（F12／右クリック）</figcaption></figure>
   <figure><img src="img/chargen.png" alt="キャラクター作成の画面。能力の名前が日本語になっている" loading="lazy"><figcaption>キャラクター作成</figcaption></figure>
 </div>
 
@@ -51,7 +53,17 @@
 <li>いつもどおり Steam から「Quest for Glory II」を起動します。</li>
 </ol>
 <p>ゲームのファイルは書き換えません。日本語にしたデータは <code>%LOCALAPPDATA%\QFG_JP</code> に作ります。</p>
-<p>この <code>winmm.dll</code> は第1作と共通です（I と II の両方の訳が入っています）。第1作を遊ぶときは <code>QG1\DOSBOX</code> に置きます。</p>
+<p>この <code>winmm.dll</code> には I〜III の訳が入っています。第1作・第3作を遊ぶときは <code>QG1\DOSBOX</code>・<code>QG3\DOSBOX</code> に置いても使えます。</p>
+
+<h2>命令を一覧から選ぶ</h2>
+<p>F12 キーかマウスの右クリックで、命令の一覧が開きます（開いている間、ゲームは止まります）。左の列で動詞（見る・話す・尋ねる…）を、右の列で物や話題を選ぶと、その英語の命令が入力されます。</p>
+<ul>
+<li>キー: ↑↓、PageUp/PageDown、Home/End で選び、Enter・→・スペースで決めます。Esc・←・BackSpace・F12 で一つ前に戻るか閉じます。</li>
+<li>マウス: 左クリックで決め、右クリックで一つ前に戻ります。ホイールでも選べます。</li>
+<li>一覧には、今いる場所で通じる命令が出ます。持ち物などの命令は、その名前を一度画面で見てから出ます。</li>
+<li>謎の答えになる言葉は一覧に出しません。自分で打ち込んでください。</li>
+<li>文が出ているときや入力欄を開いているときは、一覧は開きません。キーボードで命令を打ち込む遊び方も、これまでどおりできます。</li>
+</ul>
 
 <h2>外し方</h2>
 <ul>
@@ -61,7 +73,7 @@
 
 <h2>遊ぶときの注意</h2>
 <ul>
-<li>命令は英語で入力します（look、look at 物、talk to 人、ask about 話題、take 物、buy 物 など）。ask about で尋ねる話題の言葉や呪文の名前、合言葉など、入力する言葉は訳の中でも英語のまま残しています。</li>
+<li>命令は英語で入力します（一覧から選ぶこともできます。look、look at 物、talk to 人、ask about 話題、take 物、buy 物 など）。ask about で尋ねる話題の言葉や呪文の名前、合言葉など、入力する言葉は訳の中でも英語のまま残しています。</li>
 <li>セーブの説明や主人公の名前は英字で入力します。</li>
 <li>キーの割り当ては英語版と同じです（F5 で保存、F7 で再開、Ctrl+S でキャラクターシート、Ctrl+I で持ち物など）。</li>
 <li>オープニングのクレジットや町の看板など、絵として描かれた文字は英語のままです。</li>
