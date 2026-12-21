@@ -14,7 +14,7 @@ Steam で販売されている「Quest for Glory Collection」を対象に、第
 | 作品 | 状態 | ダウンロード |
 |---|---|---|
 | クエスト・フォー・グローリーI（Quest for Glory I: So You Want to Be a Hero、VGA 版） | 公開中 | [QuestForGlory1_JP.zip](https://github.com/higesho/qfg-ja/releases/tag/qfg1-v1.0) |
-| クエスト・フォー・グローリーII（Quest for Glory II: Trial by Fire） | 予定 | |
+| クエスト・フォー・グローリーII（Quest for Glory II: Trial by Fire） | 公開中 | [QuestForGlory2_JP.zip](https://github.com/higesho/qfg-ja/releases/tag/qfg2-v1.0) |
 | クエスト・フォー・グローリーIII（Quest for Glory III: Wages of War） | 予定 | |
 | クエスト・フォー・グローリーIV（Quest for Glory IV: Shadows of Darkness） | 予定 | |
 | クエスト・フォー・グローリーV（Quest for Glory V: Dragon Fire） | 予定 | |
