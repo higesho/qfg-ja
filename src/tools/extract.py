@@ -11,7 +11,7 @@ COLL = os.path.abspath(os.path.join(ROOT, '..'))
 def read_msg(d):
     ver = struct.unpack_from('<I', d, 0)[0]
     if ver >= 4000:
-        cnt = struct.unpack_from('<H', d, 6)[0]; rs = 11; hs = 8
+        cnt = struct.unpack_from('<H', d, 8)[0]; rs = 11; hs = 10
     else:
         cnt = struct.unpack_from('<H', d, 6)[0]; rs = 10; hs = 8
     out = []
@@ -25,7 +25,8 @@ def read_msg(d):
 
 
 def main(game):
-    g = sci.Game(os.path.join(COLL, game))
+    gd = os.path.join(COLL, game)
+    g = sci.Game(gd, 'MESSAGE.MAP') if os.path.exists(os.path.join(gd, 'MESSAGE.MAP')) else sci.Game(gd)
     units = []
     first = {}
     for num in g.list(0x8f):

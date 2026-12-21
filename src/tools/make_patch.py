@@ -155,7 +155,7 @@ def main():
         if not any(bits): errors.append('imgtext %s: no text pixels' % e['ja'])
         b = cd.enc(e['ja'])
         mc1, mc2, mc3 = e['c1'], e.get('c2', [255, 0]), e.get('c3', [255, 0])
-        ib += struct.pack('<4H10B', e['x'], e['y'], e['w'], e['h'], mc1[0], mc1[1], mc2[0], mc2[1], mc3[0], mc3[1], e.get('scale', 1), e.get('left', 0) | (2 if e.get('bold') else 0), e.get('col', 0), e.get('first', 0)) + bytes(bits) + struct.pack('<H', len(b)) + b
+        ib += struct.pack('<4H10B', e['x'], e['y'], e['w'], e['h'], mc1[0], mc1[1], mc2[0], mc2[1], mc3[0], mc3[1], e.get('scale', 1), e.get('left', 0) | (2 if e.get('bold') else 0) | (4 if e.get('dith') else 0), e.get('col', 0), e.get('first', 0)) + bytes(bits) + struct.pack('<H', len(b)) + b
     secs.append(sec('I', ib))
     gsec, missing = cd.glyph_section()
     secs.insert(0, sec('G', gsec))

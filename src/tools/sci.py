@@ -232,6 +232,7 @@ class Game:
     def __init__(self, d, mapname='RESOURCE.MAP'):
         self.dir = d
         self.map = open(os.path.join(d, mapname), 'rb').read()
+        self.msgvol = mapname.upper() == 'MESSAGE.MAP'     # QG3: メッセージは MESSAGE.MAP / RESOURCE.MSG
         self.entries = {}       # (type, num) -> (vol, off)
         self.parse_map11()
 
@@ -261,6 +262,7 @@ class Game:
                 self.order.append((t, num))
 
     def vol(self, v):
+        if self.msgvol: return os.path.join(self.dir, 'RESOURCE.MSG')
         n = os.path.join(self.dir, 'RESOURCE.%03d' % v)
         if not os.path.exists(n): n = os.path.join(self.dir, 'resource.%03d' % v)
         return n
@@ -309,6 +311,7 @@ class Game0:
     def __init__(self, d, mapname='RESOURCE.MAP'):
         self.dir = d
         self.map = open(os.path.join(d, mapname), 'rb').read()
+        self.msgvol = mapname.upper() == 'MESSAGE.MAP'     # QG3: メッセージは MESSAGE.MAP / RESOURCE.MSG
         self.entries = {}
         self.order = []
         m = self.map
@@ -320,6 +323,7 @@ class Game0:
             self.order.append(k)
 
     def vol(self, v):
+        if self.msgvol: return os.path.join(self.dir, 'RESOURCE.MSG')
         return os.path.join(self.dir, 'RESOURCE.%03d' % v)
 
     def raw(self, t, num):

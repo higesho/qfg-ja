@@ -29,7 +29,8 @@ for f in sorted(glob.glob(T('text', 'rv_out', game, 'r*.json'))):
         pr = problems(u, ja)
         if ja != ja.strip() and ja.strip() == old.get(k, '').strip(): pr.append('only spaces')
         en = u['en']
-        if (en[:1] == ' ') != (ja[:1] == ' ') or (en[-1:] == ' ') != (ja[-1:] == ' '): pr.append('edge spaces differ')
+        # SCI0 は文字列の前後の空白をそのまま書く。SCI1.1（make_patch が英文の空白を付け直す）では見ない
+        if game == 'QG2' and ((en[:1] == ' ') != (ja[:1] == ' ') or (en[-1:] == ' ') != (ja[-1:] == ' ')): pr.append('edge spaces differ')
         if pr: print(os.path.basename(f), k, pr); bad += 1; continue
         res[k] = ja
         t = r.get('type', '?'); types[t] = types.get(t, 0) + 1
@@ -37,5 +38,5 @@ for f in sorted(glob.glob(T('text', 'rv_out', game, 'r*.json'))):
                                                          old.get(k, '').replace('\n', '\\n'), ja.replace('\n', '\\n')))
 os.makedirs(T('text', 'review', game), exist_ok=True)
 json.dump(res, open(T('text', 'review', game, 'rv1.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=0)
-open(T('work', 'qg2', 'rv_report.txt'), 'w', encoding='utf-8').write('\n'.join(rep))
+open(T('work', game.lower(), 'rv_report.txt'), 'w', encoding='utf-8').write('\n'.join(rep))
 print('applied', len(res), 'problems', bad, types)
