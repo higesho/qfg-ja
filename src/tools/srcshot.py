@@ -2,7 +2,7 @@
 import os, sys, time, struct
 from PIL import Image
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
-D = os.path.join(os.environ['LOCALAPPDATA'], 'QFG_JP')
+D = os.path.join(os.environ['LOCALAPPDATA'], 'QFG_JP', os.environ.get('QF_GAME', 'QG1'))   # 試験版の DLL は QF_GAME 別のフォルダに書く
 name = sys.argv[1]
 out = os.path.join(D, 'src.bin')
 if os.path.exists(out): os.remove(out)

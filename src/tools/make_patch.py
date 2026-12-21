@@ -89,6 +89,9 @@ def main():
         units = json.load(open(T('text', 'src', game + '_msg.json'), encoding='utf-8'))
         if game in SCI0_GAMES:
             sci0_sections(game, tr, units, cd, secs, errors, stats)
+            if os.path.exists(T('text', 'cmd', game + '_cmd_en.tsv')):      # 命令の選択窓（tools/cmdtab.py）
+                import cmdtab
+                secs.append(sec('C', cmdtab.section(game, cd, errors)))
             continue
         bymsg = {}
         done = 0

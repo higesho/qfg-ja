@@ -216,8 +216,42 @@ def lzw1(data, outlen):
     return bytes(out[:outlen])
 
 
+def lzs(data, outlen):
+    """STACpack（LZS、方式 32）: QG4 の RESOURCE.000。ビットは上位から読む"""
+    out = bytearray(); bp = 0; nb = len(data) * 8
+
+    def bits(n):
+        nonlocal bp
+        v = 0
+        for _ in range(n):
+            byte = data[bp >> 3] if (bp >> 3) < len(data) else 0
+            v = (v << 1) | ((byte >> (7 - (bp & 7))) & 1); bp += 1
+        return v
+
+    def clen():
+        k = bits(2)
+        if k < 3: return k + 2
+        k = bits(2)
+        if k < 3: return k + 5
+        n = 8
+        while True:
+            x = bits(4); n += x
+            if x != 15: return n
+
+    while len(out) < outlen and bp < nb:
+        if bits(1):
+            off = bits(7) if bits(1) else bits(11)
+            if off == 0: break
+            n = clen()
+            for _ in range(n): out.append(out[-off])
+        else:
+            out.append(bits(8))
+    return bytes(out[:outlen])
+
+
 def decompress(method, data, outlen):
     if method == 0: return data[:outlen]
+    if method == 32: return lzs(data, outlen)
     if method in (18, 19, 20):
         import blast
         return bytes(blast.explode(data))[:outlen]
@@ -241,7 +275,8 @@ class Game:
         hdr = []
         p = 0
         while m[p] != 0xff:
-            t, o = m[p], struct.unpack_from('<H', m, p + 1)[0]
+            if not m[p] & 0x80: self.h13 = True                       # QG4: 型に 0x80 が無い（巻の見出しは 13 バイト）
+            t, o = m[p] | 0x80, struct.unpack_from('<H', m, p + 1)[0]   # QG4: 型の番号に 0x80 が付いていない
             hdr.append((t, o)); p += 3
         end = struct.unpack_from('<H', m, p + 1)[0]
         hdr.append((0xff, end))
@@ -271,8 +306,12 @@ class Game:
         v, off = self.entries[(t, num)]
         with open(self.vol(v), 'rb') as f:
             f.seek(off)
-            h = f.read(9)
-            rt, rn, psz, usz, meth = struct.unpack('<BHHHH', h)
+            h = f.read(13)
+            rt, rn, psz, usz, meth = struct.unpack('<BHHHH', h[:9])
+            if getattr(self, 'h13', False) or meth not in (0, 1, 2, 3, 4, 8, 18, 19, 20):     # QG4: 大きさが 4 バイトの見出し（13 バイト）
+                rt, rn, psz, usz, meth = struct.unpack('<BHIIH', h)
+            else:
+                f.seek(off + 9)
             data = f.read(psz)
         return rt, rn, psz, usz, meth, data
 

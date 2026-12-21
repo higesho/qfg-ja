@@ -1,6 +1,6 @@
 # テスト DLL に DOS のメモリ 1MB を吸い出させる: python -I tools/mem.py NAME  -> work/mem_NAME.bin（と mem.txt の中身を表示）
 import os, sys, time, shutil
-D = os.path.join(os.environ['LOCALAPPDATA'], 'QFG_JP')
+D = os.path.join(os.environ['LOCALAPPDATA'], 'QFG_JP', os.environ.get('QF_GAME', 'QG1'))   # 試験版の DLL は QF_GAME 別のフォルダに書く
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 for f in ('mem.bin', 'mem.txt'):
     p = os.path.join(D, f)

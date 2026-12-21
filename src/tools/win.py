@@ -11,7 +11,8 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 COLL = os.path.abspath(os.path.join(ROOT, '..'))
 QG = os.environ.get('QF_GAME', 'QG1')          # どの作品か（QG1 / QG2 / QG3 / QG4）
 GAME = os.path.join(COLL, QG)
-PIDF = os.path.join(ROOT, 'test', 'pid.txt')
+PIDF = os.path.join(ROOT, 'test', 'pid_%s.txt' % QG)   # 作品ごと（並行して別の作品を試せるように）
+SHM = 'QF_TESTIO_' + QG                          # DLL は環境変数 QF_GAME からこの名前を作る（start で渡す）
 u32 = windll.user32; g32 = windll.gdi32
 
 WNDENUMPROC = ctypes.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
@@ -47,9 +48,9 @@ def shot(name):
     # the DLL (QF_TEST=1) writes the SDL screen surface to a BMP; the window itself may not paint
     import mmap
     from PIL import Image
-    m = mmap.mmap(-1, 16 + 260 + 40, tagname='QF_TESTIO')
+    m = mmap.mmap(-1, 16 + 260 + 40, tagname=SHM)
     if struct.unpack_from('<I', m, 0)[0] != 0x54534554: raise SystemExit('test DLL not running')
-    bmp = os.path.join(ROOT, 'test', 'shot.bmp')
+    bmp = os.path.join(ROOT, 'test', 'shot_%s.bmp' % QG)
     if os.path.exists(bmp): os.remove(bmp)
     p = bmp.encode('mbcs') + bytes(1); m[16:16 + len(p)] = p
     req = struct.unpack_from('<i', m, 4)[0] + 1; struct.pack_into('<i', m, 4, req)
@@ -82,7 +83,7 @@ for r, s0 in zip(ROWS, SC0):
 
 def _shm():
     import mmap
-    m = mmap.mmap(-1, 16 + 260 + 40, tagname='QF_TESTIO')
+    m = mmap.mmap(-1, 16 + 260 + 40, tagname=SHM)
     if struct.unpack_from('<I', m, 0)[0] != 0x54534554: raise SystemExit('test DLL not running')
     return m
 
@@ -159,8 +160,8 @@ def start(variant):
     if variant == 'rel':
         shutil.copy(os.path.join(ROOT, 'build', 'winmm.dll'), dst)
     elif variant != 'none':
-        shutil.copy(os.path.join(ROOT, 'build', 'test', 'winmm.dll'), dst)   # 試験版（src/build.bat test）
-    env = dict(os.environ); env["QF_TEST"] = "1"; env.setdefault("QF_LOG", "1")
+        shutil.copy(os.environ.get('QF_DLL') or os.path.join(ROOT, 'build', 'test', 'winmm.dll'), dst)   # 試験版（src/build.bat test）。QF_DLL で別の DLL
+    env = dict(os.environ); env["QF_TEST"] = "1"; env["QF_GAME"] = QG; env.setdefault("QF_LOG", "1")
     exe = os.path.join(dbx, 'dosbox.exe')
     # 試験用の設定: ゲーム付属の設定の写しに、窓・音なし・ゲームの写し（test/game_QGn）を起動する autoexec
     base = open(os.path.join(GAME, 'DOSBOX', BASECONF[QG]), encoding='latin1').read()
@@ -168,7 +169,7 @@ def start(variant):
     over = open(os.path.join(ROOT, 'test', os.environ.get('QF_CONF', 'test.conf')), encoding='utf-8').read()
     gdir = os.environ.get('QF_GDIR') or os.path.join(ROOT, 'test', 'game_' + QG)   # QF_GDIR: 実際のゲームのフォルダで試す
     cmd = os.environ.get('QF_CMD', RUNCMD[QG])
-    run = os.path.join(ROOT, 'test', 'run.conf')
+    run = os.path.join(ROOT, 'test', 'run_%s.conf' % QG)
     open(run, 'w', encoding='latin1').write(base + '\n' + over + '\n[autoexec]\nmount C "%s"\nC:\n%s\n' % (gdir, cmd))
     p = subprocess.Popen([exe, '-noconsole', '-conf', run], cwd=dbx, env=env)
     open(PIDF, 'w').write(str(p.pid))
