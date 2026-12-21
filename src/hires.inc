@@ -472,6 +472,14 @@ static void img_draw(uint32_t *o, uint32_t pitch4)
                         for (dl = 1; dl < 16 && xl < 0; dl++) if (x0 + x - dl >= 0 && !img_t(g_F[y0 + y][x0 + x - dl], e)) xl = x0 + x - dl;
                         for (dr2 = 1; dr2 < 16 && xr < 0; dr2++) if (x0 + x + dr2 < SW && !img_t(g_F[y0 + y][x0 + x + dr2], e)) xr = x0 + x + dr2;
                         /* 色は出力の画面（ビデオメモリで読むのが遅い）でなく、拡大前の画面と色表から */
+                        if (g_sci0) {   /* 16 色の網かけ: 偶奇の同じ、近い字でない点の色をそのまま（網の目を保つ） */
+                            int p2 = -1;
+                            for (dl = 2; dl < 24 && p2 < 0; dl += 2) {
+                                if (x0 + x - dl >= 0 && !img_t(g_F[y0 + y][x0 + x - dl], e)) p2 = x0 + x - dl;
+                                else if (x0 + x + dl < SW && !img_t(g_F[y0 + y][x0 + x + dl], e)) p2 = x0 + x + dl;
+                            }
+                            if (p2 >= 0) { xl = p2; xr = -1; }
+                        }
                         if (xl >= 0 && xr >= 0) {
                             uint32_t a1 = g_lut[g_F[y0 + y][xl]], a2 = g_lut[g_F[y0 + y][xr]];
                             bg = 0xff000000u | (((a1 & 0xfefefe) + (a2 & 0xfefefe)) >> 1);

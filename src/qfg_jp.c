@@ -66,6 +66,9 @@ static const uint8_t *g_msec[MAXM];
 static const uint8_t *g_isec;
 static const uint8_t *g_hsec[MAXM];
 static int g_nhsec;
+static const uint8_t *g_ssec[MAXM], *g_xsec[MAXM];     /* SCI0: スクリプトの文字列 'S'、TEXT 'X' */
+static int g_nssec, g_nxsec;
+static int g_sci0;                                     /* SCI0 のインタプリタに差し込んだ */
 static int g_nmsec;
 static int g_enabled;
 static CRITICAL_SECTION g_cs;
@@ -114,6 +117,8 @@ static int load_blob(HMODULE self)
         } else if (t == 'M' && g_nmsec < MAXM) g_msec[g_nmsec++] = d;
         else if (t == 'I') g_isec = d;
         else if (t == 'H' && g_nhsec < MAXM) g_hsec[g_nhsec++] = d;
+        else if (t == 'S' && g_nssec < MAXM) g_ssec[g_nssec++] = d;
+        else if (t == 'X' && g_nxsec < MAXM) g_xsec[g_nxsec++] = d;
         p = d + len;
     }
     return g_ngl > 0;
@@ -130,17 +135,20 @@ static int glyph_of(uint8_t a, uint8_t b)
 typedef struct {
     const char *id;           /* "QG1" */
     const char *exe;          /* インタプリタのファイル名（同じフォルダにあれば、その作品） */
+    int sci0;                 /* 1: SCI0（表・巻・インタプリタの形が違う） */
 } game_t;
 static const game_t GAMES[] = {
-    {"QG1", "SCIDHUV.EXE"},
+    {"QG1", "SCIDHUV.EXE", 0},
+    {"QG2", "SCIV.EXE", 1},
 };
 #define NGAMES (sizeof GAMES / sizeof GAMES[0])
-static const uint8_t *msec_of(const char *id)
+static const uint8_t *sec_of(const uint8_t *const *tab, int n, const char *id)
 {
     int i;
-    for (i = 0; i < g_nmsec; i++) if (!memcmp(g_msec[i], id, strlen(id)) && g_msec[i][strlen(id)] == 0) return g_msec[i];
+    for (i = 0; i < n; i++) if (!memcmp(tab[i], id, strlen(id)) && tab[i][strlen(id)] == 0) return tab[i];
     return NULL;
 }
+static const uint8_t *msec_of(const char *id) { return sec_of(g_msec, g_nmsec, id); }
 /* メッセージ n の日本語（'M' 節の項目 {u16 番号, u16 件数, {u8 noun, verb, cond, seq, u16 長さ, 本文}}。無ければ NULL） */
 static const uint8_t *msg_of(const uint8_t *ms, uint16_t n)
 {
@@ -311,7 +319,7 @@ static const game_t *game_of_dir(const char *dir)
     int i;
     for (i = 0; i < (int)NGAMES; i++) {
         wsprintfA(p, "%s%s", dir, GAMES[i].exe);
-        if (file_exists(p) && msec_of(GAMES[i].id)) return &GAMES[i];
+        if (file_exists(p) && (msec_of(GAMES[i].id) || sec_of(g_ssec, g_nssec, GAMES[i].id) || sec_of(g_xsec, g_nxsec, GAMES[i].id))) return &GAMES[i];
     }
     return NULL;
 }
@@ -629,6 +637,8 @@ static int build_resources(const char *dir, const game_t *gm)
     dbg("resources built %s (%u -> %u)\n", g_volcopy, vn, nvn);
     return 1;
 }
+#include "sci0.inc"
+
 /* <番号>.MSG（パッチファイル: u8 型 0x8F, u8 追加の見出しの長さ, 中身）の写し */
 static const char *msg_patch_path(const char *orig, const game_t *gm, char *buf)
 {
@@ -713,7 +723,9 @@ static uint32_t __cdecl cb_char(void)
     uint16_t bx = R_BX, si = R_SI, at = (uint16_t)(R_IP - 4);
     uint8_t c = (uint8_t)bx;
     uint16_t go = rw(es + (uint16_t)(si + 6 + 2 * c));
-    int x = (int16_t)rw(ds + g_v_x), y = (int16_t)rw(ds + g_v_y);
+    int x = (int16_t)rw(ds + g_v_x), y;
+    if (g_sci0) { uint16_t port = rw(ds + g_v_port); y = (int16_t)rw(ds + (uint16_t)(port + 0x12)) + (int16_t)rw(ds + (uint16_t)(port + 6)); }
+    else y = (int16_t)rw(ds + g_v_y);
 #ifdef QF_TEST
     drawn_add(c, x, y, rb(es + (uint16_t)(si + go)));
 #endif
@@ -747,7 +759,7 @@ static int width_of(uint32_t ds, uint16_t s, int cnt, uint16_t deffont)
     while (cnt > 0) {
         uint8_t c = rb(ds + s);
         s++; cnt--;
-        if (c == '|' && cnt > 0) {
+        if (c == '|' && cnt > 0 && !g_sci0) {
             uint8_t d = rb(ds + s);
             if (d == '|') { if (f) w += f->w['|']; s++; cnt--; continue; }
             if (d == 'f' && cnt > 1) {
@@ -912,6 +924,73 @@ static int patch_interp(uint8_t *b, uint32_t n)
     dbg("interp: stdchar hook %x getlongest %x (retf +%x) port %04x x %04x y %04x\n", k, g, g_gl_ret, g_v_port, g_v_x, g_v_y);
     return 1;
 }
+static int find_first(const uint8_t *b, uint32_t n, const short *pat, int len, uint32_t from, uint32_t to)
+{
+    uint32_t k;
+    int j;
+    if (to > n) to = n;
+    for (k = from; k + len <= to; k++) {
+        for (j = 0; j < len; j++) if (pat[j] >= 0 && b[k + j] != (uint8_t)pat[j]) break;
+        if (j == len) return (int)k;
+    }
+    return -1;
+}
+/* SCI0 の 16 ビットのインタプリタ（QG2 の SCIV.EXE を LZEXE から戻したもの）。成功で 1 */
+static int patch_interp0(uint8_t *b, uint32_t n)
+{
+    /* StdChar の頭: push es; mov [ch],ax; mov si,[thePort]; mov dx,[si+1c]; and dx,0f */
+    PAT(P_SC_HEAD[]) = {0x06,0xa3,-1,-1,0x8b,0x36,-1,-1,0x8b,0x54,0x1c,0x83,0xe2,0x0f};
+    /* x = port.left + pen.x: mov bx,[si+14]; add bx,[si+8]; mov [x],bx */
+    PAT(P_SC_X[]) = {0x8b,0x5c,0x14,0x03,0x5c,0x08,0x89,0x1e,-1,-1};
+    /* 字の範囲を確かめた後: shl bx,1; add si,es:[bx+si+6]; mov al,es:[si] */
+    PAT(P_SC_HOOK[]) = {0x26,0x3b,0x5c,0x02,0x7d,0x05,0x26,0x3b,0x1c,0x7d,0x03,0xe9,-1,-1,0xd1,0xe3,0x26,0x03,0x70,0x06,0x26,0x8a,0x04};
+    /* GetLongest(char **str, int maxWidth) */
+    PAT(P_GL[]) = {0x55,0x8b,0xec,0x81,0xec,0x0a,0x00,0x57,0x56,0xc7,0x46,0xf8,0x00,0x00,0xc7,0x46,0xf6,0x00,0x00,0x8b,0x5e,0x06,0x8b,0x07,0x89,0x46,0xfc,0x89,0x46,0xfa};
+    PAT(P_GL_END[]) = {0x5e,0x5f,0x8b,0xe5,0x5d,0xcb};
+    uint32_t hdr;
+    int h, x, k, g, e;
+    if (n < 0x400 || b[0] != 'M' || b[1] != 'Z' || !pick_callbacks()) return 0;
+    hdr = (uint32_t)(*(const uint16_t*)(b + 8)) * 16;
+    h = find_pat(b, n, P_SC_HEAD, sizeof P_SC_HEAD / 2, hdr, n);
+    k = find_pat(b, n, P_SC_HOOK, sizeof P_SC_HOOK / 2, hdr, n);
+    g = find_pat(b, n, P_GL, sizeof P_GL / 2, hdr, n);
+    if (h < 0 || k < 0 || g < 0 || k < h || k - h > 0x100) { dbg("interp0: pattern not found %d %d %d\n", h, k, g); return 0; }
+    x = find_first(b, n, P_SC_X, sizeof P_SC_X / 2, (uint32_t)h, (uint32_t)k);
+    e = find_first(b, n, P_GL_END, sizeof P_GL_END / 2, (uint32_t)g, (uint32_t)g + 0x400);
+    if (x < 0 || e < 0) { dbg("interp0: x / GetLongest end not found %d %d\n", x, e); return 0; }
+    g_v_port = *(const uint16_t*)(b + h + 6);
+    g_v_x = *(const uint16_t*)(b + x + 8);
+    g_v_y = 0;
+    g_v_tfonts = 0;
+    g_gl_ret = (uint16_t)(e + 5 - g);
+    k += 14;
+    put_cb(b + k, CB_CHAR);
+    b[k + 4] = 0x90; b[k + 5] = 0x90;
+    put_cb(b + g, CB_LONGEST);
+    {   /* send の相手がオブジェクトでない（消えたクローン）ときは止めずに、引数を捨てて結果 0 で戻る。
+         * 原作 950 Feature の init がグローバル 52 に残った消えたリストへ送る。訳でヒープの並びが変わると
+         * 元は別のオブジェクトが再利用していた所が空になり、PMachine のエラー 4（Oops!）で終わってしまう */
+        PAT(P_SEND_ERR[]) = {0x53,0xb8,0x04,0x00,0x50,0x55,0x56,0x9a,-1,-1,-1,-1,0x83,0xc4,0x08,
+                             0xff,0x36,-1,-1,0x06,0x8c,0xd8,0x8e,0xc0,0x81,0x7f,0xf6,0x34,0x12,0x75,0xe1};
+        PAT(P_SEND_RET[]) = {0x07,0x5b,0x89,0x1e,-1,-1,0x8b,0x4f,0x02,0xe3,0x03,0x8e,0xc1,0xcb};
+        PAT(P_ACC[]) = {0x8b,0x07,0xa3};
+        int se = find_pat(b, n, P_SEND_ERR, sizeof P_SEND_ERR / 2, hdr, n), sr, ac;
+        if (se >= 0) {
+            sr = find_first(b, n, P_SEND_RET, sizeof P_SEND_RET / 2, (uint32_t)se, (uint32_t)se + 0x80);
+            ac = find_first(b, n, P_ACC, sizeof P_ACC / 2, (uint32_t)se, (uint32_t)se + 0x100);
+            if (sr > se + 10 && sr - (se + 10) < 0x80 && ac > 0) {
+                uint8_t *c = b + se;
+                c[0] = 0x2b; c[1] = 0xea;                                   /* sub bp, dx（引数を捨てる） */
+                c[2] = 0xc7; c[3] = 0x06; c[4] = b[ac + 3]; c[5] = b[ac + 4]; c[6] = 0; c[7] = 0;   /* mov [acc], 0 */
+                c[8] = 0xeb; c[9] = (uint8_t)(sr - (se + 10));              /* jmp 戻り（9a の段の語は再配置されるので触らない） */
+                dbg("interp0: send to non-object -> skip (%x -> %x)\n", se, sr);
+            }
+        }
+    }
+    g_sci0 = 1;
+    dbg("interp0: stdchar hook %x getlongest %x (retf +%x) port %04x x %04x\n", k, g, g_gl_ret, g_v_port, g_v_x);
+    return 1;
+}
 static const char *interp_path(const char *orig, const game_t *gm, char *buf)
 {
     uint32_t n, key;
@@ -924,7 +1003,14 @@ static const char *interp_path(const char *orig, const game_t *gm, char *buf)
     wsprintfA(buf, "%s\\%s", g_dir, gm->id);
     CreateDirectoryA(buf, NULL);
     wsprintfA(buf, "%s\\%s\\%08X_%u_%s", g_dir, gm->id, key, n, bn);
-    if (!patch_interp(b, n)) { free(b); return NULL; }
+    if (gm->sci0) {                   /* LZEXE を戻してから差し込む */
+        uint32_t un;
+        uint8_t *u = unlzexe(b, n, &un);
+        free(b);
+        if (!u) { dbg("interp0: not LZEXE 0.91\n"); return NULL; }
+        b = u; n = un;
+        if (!patch_interp0(b, n)) { free(b); return NULL; }
+    } else if (!patch_interp(b, n)) { free(b); return NULL; }
     if (!file_exists(buf)) {   /* 前の版の写しを消してから書く */
         char pat[MAX_PATH], old[MAX_PATH];
         WIN32_FIND_DATAA fd;
@@ -957,15 +1043,27 @@ static FILE *__cdecl hook_fopen(const char *name, const char *mode)
         int is_map = !_stricmp(bn, "RESOURCE.MAP"), is_vol = !_stricmp(bn, "RESOURCE.000");
         int is_msg = l > 4 && !_stricmp(bn + l - 4, ".MSG") && isdigit((unsigned char)bn[0]);
         int is_hs = l > 4 && (!_stricmp(bn + l - 4, ".HEP") || !_stricmp(bn + l - 4, ".SCR")) && isdigit((unsigned char)bn[0]);
+        int is_font = !_stricmp(bn, "FONT.000");
         int is_exe = 0, i;
         for (i = 0; i < (int)NGAMES; i++) if (!_stricmp(bn, GAMES[i].exe)) is_exe = 1;
-        if (!is_map && !is_vol && !is_msg && !is_hs && !is_exe) return real_fopen(name, mode);
+        if (!is_map && !is_vol && !is_msg && !is_hs && !is_exe && !is_font) return real_fopen(name, mode);
     }
     dir_of(name, dir);
     gm = game_of_dir(dir);
     if (!gm) return real_fopen(name, mode);
     EnterCriticalSection(&g_cs);
-    if (!_stricmp(bn, "RESOURCE.MAP") || !_stricmp(bn, "RESOURCE.000")) {
+    if (gm->sci0) {
+        if (!_stricmp(bn, gm->exe)) {
+            pp = interp_path(name, gm, buf);
+            if (pp && !install_callbacks()) pp = NULL;
+        } else if (build_resources0(dir, gm)) {
+            if (!_stricmp(bn, "RESOURCE.MAP")) pp = g_mapcopy;
+            else if (!_stricmp(bn, "RESOURCE.000")) pp = g_volcopy;
+            else if (!_stricmp(bn, "FONT.000") && file_exists(g_font0copy)) pp = g_font0copy;
+        }
+    } else if (!_stricmp(bn, "FONT.000")) {
+        pp = NULL;
+    } else if (!_stricmp(bn, "RESOURCE.MAP") || !_stricmp(bn, "RESOURCE.000")) {
         if (build_resources(dir, gm)) pp = !_stricmp(bn, "RESOURCE.MAP") ? g_mapcopy : g_volcopy;
     } else if (!_stricmp(bn, gm->exe)) {
         pp = interp_path(name, gm, buf);
