@@ -128,6 +128,14 @@ static void push_event(void)
         *(uint16_t*)(e + 4) = (uint16_t)nx;
         *(uint16_t*)(e + 6) = (uint16_t)ny;
         g_lx = nx; g_ly = ny;
+    } else if (t == 9) {                     /* 絶対の位置（ev[2], ev[3]）と相対の動き（ev[1] の下 16 ビット x, 上 16 ビット y）を別々に与える。
+                                                QG4 はカーソルを相対の動きで描き、一部の当たり判定を絶対の位置で見る */
+        e[0] = 4;
+        *(int16_t*)(e + 8) = (int16_t)(g_shm->ev[1] & 0xffff);
+        *(int16_t*)(e + 10) = (int16_t)((uint32_t)g_shm->ev[1] >> 16);
+        *(uint16_t*)(e + 4) = (uint16_t)g_shm->ev[2];
+        *(uint16_t*)(e + 6) = (uint16_t)g_shm->ev[3];
+        g_lx = g_shm->ev[2]; g_ly = g_shm->ev[3];
     } else if (t == 5 || t == 6) {           /* SDL_MouseButtonEvent: type, which, button, state, x u16 @4, y @6 */
         e[2] = (uint8_t)g_shm->ev[1];
         e[3] = t == 5 ? 1 : 0;

@@ -4,8 +4,8 @@
 IDR_PATCH RCDATA "..\\build\\patch.bin"
 
 1 VERSIONINFO
-FILEVERSION 1,3,0,0
-PRODUCTVERSION 1,3,0,0
+FILEVERSION 1,4,0,0
+PRODUCTVERSION 1,4,0,0
 FILEOS 0x40004L
 FILETYPE VFT_DLL
 BEGIN
@@ -16,8 +16,8 @@ BEGIN
       VALUE "CompanyName", "higesho"
       VALUE "ProductName", "クエスト・フォー・グローリー 日本語化パッチ（非公式）"
       VALUE "FileDescription", "クエスト・フォー・グローリー 日本語化パッチ（非公式）"
-      VALUE "FileVersion", "1.3.0.0"
-      VALUE "ProductVersion", "1.3"
+      VALUE "FileVersion", "1.4.0.0"
+      VALUE "ProductVersion", "1.4"
       VALUE "InternalName", "QFG_JP"
       VALUE "OriginalFilename", "winmm.dll"
       VALUE "Comments", "https://higesho.github.io/qfg-ja/"

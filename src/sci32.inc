@@ -13,7 +13,8 @@
  * ハンドル: [[ハンドル表の変数] + 8] + h * 32 + 4 が中身の番地 */
 
 
-static uint32_t g_v_htab;           /* ハンドル表を指す変数の番地 */
+static uint32_t g_v_htab;           /* ハンドル表を指す変数の番地（ファイルの上の値、再配置の前） */
+static uint32_t g_v_htab_rt;        /* 同じ、実行時（最初の呼び出しで読む） */
 static uint32_t g_dc_skip;          /* 1 字を描く所: 描かずに抜ける所（コールバックの後ろからの差） */
 
 static __inline uint32_t rd(uint32_t a) { return (uint32_t)rw(a) | ((uint32_t)rw(a + 2) << 16); }
@@ -123,7 +124,8 @@ static int build_resources32(const char *dir, const game_t *gm)
     char mp[MAX_PATH], vp[MAX_PATH], gd[MAX_PATH];
     uint8_t *map, *vol, *nv, *nm;
     uint32_t mn, vn, nvn, cap, p;
-    const uint8_t *ms = msec_of(gm->id);
+    const uint8_t *ms = msec_of(gm->id), *hs = hsec_of(gm->id);
+    int hc = 0;
     uint32_t key = g_blob_crc;
     if (g_built) return g_built > 0;
     g_built = -1;
@@ -157,18 +159,31 @@ static int build_resources32(const char *dir, const game_t *gm)
         uint8_t t = map[p];
         uint16_t o = *(const uint16_t*)(map + p + 1), e = *(const uint16_t*)(map + p + 4);
         uint32_t q;
-        if (t == 0x07 || t == 0x0f)
+        if (t == 0x07 || t == 0x0f || t == 0x11)
             for (q = o; q + 6 <= e; q += 6) {
                 uint16_t num = *(const uint16_t*)(map + q);
                 uint32_t ent = *(const uint32_t*)(map + q + 2), ul, rl = 0;
                 uint8_t *raw, *res = NULL;
                 if (ent >> 28) continue;
                 if (t == 0x0f && !msg_of(ms, num)) continue;
+                if (t == 0x11 && !heap_ents(hs, num, &hc)) continue;
                 raw = vol32_get(vol, vn, ent & 0x0fffffffu, &ul);
                 if (!raw) continue;
                 if (t == 0x07) {
                     res = build_font(raw, ul, &rl);
                     if (res) { font_w_set32(num, res, rl); *(uint16_t*)(res + 2) = 255; }
+                } else if (t == 0x11) {   /* heap の文字列: 訳が元の長さに収まるものだけ、その場で替える（参照は動かさない） */
+                    const uint8_t *en = heap_ents(hs, num, &hc);
+                    int k;
+                    res = (uint8_t*)malloc(ul); memcpy(res, raw, ul); rl = ul;
+                    for (k = 0; k < hc; k++, en += 10 + *(const uint16_t*)(en + 8)) {
+                        uint16_t off = *(const uint16_t*)(en + 2), jl = *(const uint16_t*)(en + 8);
+                        uint32_t ol = 0;
+                        while (off + ol < ul && raw[off + ol]) ol++;
+                        if (off >= ul || crc32(raw + off, ol) != *(const uint32_t*)(en + 4)) { dbg("heap %u: string at %04x differs\n", num, off); continue; }
+                        if (jl > ol) { dbg("heap %u: %04x too long\n", num, off); continue; }
+                        memcpy(res + off, en + 10, jl); memset(res + off + jl, 0, ol - jl);
+                    }
                 } else res = make_msg(raw, ul, msg_of(ms, num), &rl);
                 free(raw);
                 if (res && nvn + 14 + rl < cap && nvn < 0x0fffffffu) {
@@ -193,6 +208,122 @@ static int build_resources32(const char *dir, const game_t *gm)
 }
 
 /* 1 字を描く所の差し込み。コールバックの後ろ（EIP）から: +27 が字の形の 2 バイト目を読む所、g_dc_skip が抜ける所 */
+/* ---- 16 ドット表示（hires.inc）のための位置探し
+ * SCI32 は字を文字の絵（ビットマップ）に描き、それを画面のどこかに置く。描いた時には画面の位置が分からないので、
+ * 絵ごとに（描く先のハンドル）字と絵の中の位置を覚えておき、1 コマごとに画面（拡大前）でその並びを探す。
+ * 見つかった位置で rec_add すれば、あとは hires.inc が今までどおり確かめて描き直す */
+#define TG_N 192
+#define TG_C 128
+#define TG_MAX 400
+typedef struct { uint16_t h; int n, last, born, done; int ox, oy; int16_t x[TG_MAX], y[TG_MAX]; uint16_t g[TG_MAX]; uint8_t sh[TG_MAX]; } tgrp_t;   /* sh: 影（同じ字を 1 点ずらして描いたもの） */
+static tgrp_t g_tg[TG_N];
+static int g_tgf;                 /* コマの番号 */
+static uint32_t g_tc_sig[TG_C];   /* 見つけた字の並び（sig）と画面の位置: 同じ並びの絵は先にそこを確かめる */
+static int16_t g_tc_x[TG_C], g_tc_y[TG_C];
+static int g_tc_n;
+static uint32_t tg_sig(const tgrp_t *t)
+{
+    uint32_t h = 2166136261u;
+    int i;
+    for (i = 0; i < t->n; i++) {
+        if (t->sh[i]) continue;
+        h = (h ^ t->g[i]) * 16777619u; h = (h ^ (uint16_t)t->x[i]) * 16777619u; h = (h ^ (uint16_t)t->y[i]) * 16777619u;
+    }
+    return h;
+}
+static void tg_add(uint16_t h, int x, int y, int g)
+{
+    int i, k = -1, old = -1;
+    if (!g_hires) return;
+    for (i = 0; i < TG_N; i++) if (g_tg[i].n && g_tg[i].h == h && g_tgf - g_tg[i].last <= 2) { k = i; break; }
+    if (k < 0) {
+        for (i = 0; i < TG_N; i++) if (!g_tg[i].n) { k = i; break; }
+        if (k < 0) { for (i = 0; i < TG_N; i++) if (g_tgf - g_tg[i].last > old) { old = g_tgf - g_tg[i].last; k = i; } }
+#ifdef QF_TEST
+        if (g_tg[k].n) dbg("tg evict h %u n %d age %d\n", g_tg[k].h, g_tg[k].n, g_tgf - g_tg[k].born);
+        { static int nn; if (nn++ < 400) dbg("tg new h %u g %d at %d,%d\n", h, g, x, y); }
+#endif
+        g_tg[k].n = 0; g_tg[k].h = h; g_tg[k].born = g_tgf; g_tg[k].done = 0; g_tg[k].ox = g_tg[k].oy = -9999;
+    }
+    if (g_tg[k].n < TG_MAX) {
+        tgrp_t *t = &g_tg[k];
+        int j, sh = 0;
+        for (j = t->n - 1; j >= 0 && j >= t->n - 8; j--)      /* 影と本体は続けて描かれる */
+            if (t->g[j] == g && abs(t->x[j] - x) <= 2 && abs(t->y[j] - y) <= 2 && (t->x[j] != x || t->y[j] != y)) { t->sh[j] = 1; break; }   /* 先に描いた方が下（影） */
+        t->x[t->n] = (int16_t)x; t->y[t->n] = (int16_t)y; t->g[t->n] = (uint16_t)g; t->sh[t->n] = (uint8_t)sh; t->n++;
+    }
+    g_tg[k].last = g_tgf;
+}
+/* (ox, oy) に絵の字が並んでいるか: 全角の字を最大 12 個確かめ、need 個以上かつ 3/4 以上が合えば 1 */
+static int tg_score(const tgrp_t *t, int ox, int oy, int need)
+{
+    int i, ok = 0, tried = 0;
+    for (i = 0; i < t->n && tried < 12; i++) {
+        int g = t->g[i];
+        if ((g_gl[g].kin & HALF_KIN) || t->sh[i]) continue;
+        tried++;
+        if (test_glyph(ox + t->x[i], oy + t->y[i], glyph_bm(g), 0, 3)) ok++;
+        else if (tried - ok > tried / 4 + 1) return 0;
+    }
+    return tried && ok >= need && ok * 4 >= tried * 3;
+}
+static void tg_frame(void)
+{
+    int i, j;
+    g_tgf++;
+    for (i = 0; i < TG_N; i++) {
+        tgrp_t *t = &g_tg[i];
+        int a = -1, best = 0, x, y, found = 0, need = 0;
+        if (!t->n) continue;
+        if (g_tgf - t->born > 600) { t->n = 0; continue; }          /* 見つからないまま（画面に出ない絵） */
+        if (g_tgf - t->last < 1) continue;                          /* まだ描いている */
+        for (j = 0; j < t->n; j++) {                                /* 手がかり: 点の多い全角の字 */
+            int g = t->g[j], on = 0, r;
+            if ((g_gl[g].kin & HALF_KIN) || t->sh[j]) continue;
+            need++;
+            if (j >= 40) continue;
+            for (r = 0; r < 8; r++) { uint8_t b = g_gl[g].m[r]; while (b) { on += b & 1; b >>= 1; } }
+            if (on > best) { best = on; a = j; }
+        }
+        if (a < 0) { t->n = 0; continue; }                          /* 全角が無い（英字だけ）: 探さない */
+        if (need > 3) need = 3;
+        if (t->ox > -9999 && tg_score(t, t->ox, t->oy, need)) found = 1;
+        if (!found) {
+            uint32_t sg = tg_sig(t);
+            for (j = 0; j < g_tc_n && !found; j++)
+                if (g_tc_sig[j] == sg && tg_score(t, g_tc_x[j], g_tc_y[j], need)) { t->ox = g_tc_x[j]; t->oy = g_tc_y[j]; found = 1; }
+        }
+        if (!found) {                                               /* 同じ並びの絵をもう探している: そちらが見つかれば位置を覚えるので待つ */
+            uint32_t sg = tg_sig(t);
+            int o;
+            for (o = 0; o < i; o++) if (g_tg[o].n && g_tg[o].h != t->h && tg_sig(&g_tg[o]) == sg) break;
+            if (o < i) continue;
+        }
+        if (!found && ((g_tgf - t->born) % 4) == 0) {               /* 全面を探すのは 4 コマに 1 回 */
+            const uint8_t *bm = glyph_bm(t->g[a]);
+            for (y = 0; y <= SH - 8 && !found; y++)
+                for (x = 0; x <= SW - 8; x++) {
+                    if (!test_glyph(x, y, bm, 0, 3)) continue;
+                    if (tg_score(t, x - t->x[a], y - t->y[a], need)) { t->ox = x - t->x[a]; t->oy = y - t->y[a]; found = 1; break; }
+                }
+        }
+#ifdef QF_TEST
+        if (found || g_tgf - t->born == 599) dbg("tg h %u n %d found %d at %d,%d first %d,%d age %d\n", t->h, t->n, found, t->ox, t->oy, t->x[0], t->y[0], g_tgf - t->born);
+#endif
+        if (found) {
+            uint32_t sg = tg_sig(t);
+            int c;
+            for (c = 0; c < g_tc_n; c++) if (g_tc_sig[c] == sg && g_tc_x[c] == t->ox && g_tc_y[c] == t->oy) break;
+            if (c == g_tc_n) {
+                c = g_tc_n < TG_C ? g_tc_n++ : (int)(g_tgf % TG_C);
+                g_tc_sig[c] = sg; g_tc_x[c] = (int16_t)t->ox; g_tc_y[c] = (int16_t)t->oy;
+            }
+            for (j = 0; j < t->n; j++) rec_add(t->ox + t->x[j], t->oy + t->y[j], t->g[j]);
+            t->n = 0;
+        }
+    }
+}
+
 static uint32_t __cdecl cb_char32(void)
 {
     uint32_t ds = PHYS_DS, ss = PHYS_SS;
@@ -209,9 +340,13 @@ static uint32_t __cdecl cb_char32(void)
     if (IS_LEAD(c)) g_lead = (uint8_t)c;
     else if (IS_TRAIL(c)) {
         int g = glyph_of(g_lead ? g_lead : 0x80, (uint8_t)c), r;
-        if (g >= 0) for (r = 0; r < 8; r++) wb(ds + font + go + 2 + r, g_gl[g].m[r]);
+        if (g >= 0) { for (r = 0; r < 8; r++) wb(ds + font + go + 2 + r, g_gl[g].m[r]);
+                      tg_add(rw(ds + obj + 0x4a), (int16_t)rw(ds + obj + 0x44), (int16_t)rw(ds + obj + 0x46), g); }
         g_lead = 0;
-    } else g_lead = 0;
+    } else {
+        g_lead = 0;
+        if (c >= 0x21 && c < 0x7f && g_code2g[c]) tg_add(rw(ds + obj + 0x4a), (int16_t)rw(ds + obj + 0x44), (int16_t)rw(ds + obj + 0x46), g_code2g[c] - 1);
+    }
     REG32(3) = font + 6;                 /* lea ebx,[edx+6] */
     REG32(0) = (uint32_t)(int32_t)go;    /* movsx eax,word [ebx+eax*2] */
     REG32(2) = font + (int32_t)go;       /* add edx,eax */
@@ -223,7 +358,7 @@ static uint32_t __cdecl cb_char32(void)
 static uint32_t txt32(uint32_t ds, uint32_t obj)
 {
     int16_t h = (int16_t)rw(ds + obj + 0x0e);
-    uint32_t tab = rd(ds + g_v_htab);
+    uint32_t tab = rd(ds + g_v_htab_rt);
     return rd(ds + rd(ds + tab + 8) + (uint32_t)(int32_t)h * 32 + 4);
 }
 static int width32(uint32_t ds, uint32_t obj, uint32_t s, int cnt, uint16_t fn)
@@ -284,7 +419,9 @@ static int break_before32(uint32_t a, uint32_t s, uint32_t start)
 static uint32_t __cdecl cb_longest32(void)
 {
     uint32_t ds = PHYS_DS, ss = PHYS_SS, sp = REG32(4);
-    uint32_t obj = rd(ss + sp + 4), pidx = rd(ss + sp + 8);
+    uint32_t obj, pidx;
+    if (!g_v_htab_rt) { g_v_htab_rt = rd(PHYS_CS + REG32(8) - 4 + 0x24); dbg("GL32 htab var %08x\n", g_v_htab_rt); }   /* 読み込み後（再配置済み）のコードから、ハンドル表の変数の番地 */
+    obj = rd(ss + sp + 4); pidx = rd(ss + sp + 8);
     int maxw = (int32_t)rd(ss + sp + 12);
     uint16_t fn = rw(ds + obj + 0x24);
     uint32_t a = ds + txt32(ds, obj);       /* 文字の頭（線形） */
@@ -331,6 +468,12 @@ static uint32_t __cdecl cb_longest32(void)
         }
     }
 #undef W
+#ifdef QF_TEST
+    {   static int nlog; uint32_t np = rd(ds + pidx);
+        if (np <= start && nlog < 40) { char t[48]; int i; for (i = 0; i < 40 && rb(a + start + i); i++) t[i] = (char)rb(a + start + i); t[i] = 0; nlog++;
+            dbg("GL32 stuck start %u ret %d np %u maxw %d c0 %02x '%s'\n", start, ret, np, maxw, rb(a + start), t); }
+    }
+#endif
     REG32(0) = (uint32_t)ret;
     REG32(8) = rd(ss + sp);                  /* ret */
     REG32(4) = sp + 4;
@@ -359,6 +502,7 @@ static int patch_interp32(uint8_t *b, uint32_t n)
     for (i = 4; i < 31; i++) b[k + i] = 0x90;
     put_cb(b + g, CB_LONGEST);
     g_sci32 = 1;
+    g_hi_pre = tg_frame;
     dbg("interp32: drawchar hook %x (skip +%x) getlongest %x htab %08x\n", k, g_dc_skip, g, g_v_htab);
     return 1;
 }

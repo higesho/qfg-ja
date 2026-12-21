@@ -50,6 +50,7 @@ static int16_t g_srow[SH * 4];               /* 出力の行 → 拡大前の行
 static int g_nohi;
 #endif
 
+static void (*g_hi_pre)(void);              /* 1 コマごと、字を探す前に呼ぶ（QG4: 文字の絵の位置を探して rec_add する。sci32.inc） */
 static void rec_add(int x, int y, uint32_t g)
 {
     int p, i;
@@ -314,6 +315,7 @@ static void hires_frame(uint32_t *o, uint32_t pitch4)
     int i, k, x, y;
     memcpy(g_F, (const void*)(uintptr_t)A_SRCCACHE, sizeof g_F);
     g_lut = (const uint32_t*)(uintptr_t)A_LUT;
+    if (g_hi_pre) g_hi_pre();
     g_nvis = 0;
     for (i = 0; i < g_nact; i++) {
         int p = g_act[i];
@@ -330,6 +332,21 @@ static void hires_frame(uint32_t *o, uint32_t pitch4)
             }
         }
     }
+#ifdef QF_TEST
+    {   /* vis.req: このコマの字の候補と判定を log に書く */
+        char rq[MAX_PATH];
+        wsprintfA(rq, "%s\\vis.req", g_tdir);
+        if (GetFileAttributesA(rq) != INVALID_FILE_ATTRIBUTES) {
+            DeleteFileA(rq);
+            for (i = 0; i < g_nact; i++) {
+                int p = g_act[i], g = g_rec[p][0] - 1, v;
+                if (g < 0) continue;
+                for (v = 0; v < g_nvis; v++) if (g_vis[v].x == p % SW && g_vis[v].y == p / SW) break;
+                dbg("vis %d,%d g %d rec %d %d %d %d -> %s\n", p % SW, p / SW, g, g_rec[p][0], g_rec[p][1], g_rec[p][2], g_rec[p][3], v < g_nvis ? "ok" : "NO");
+            }
+        }
+    }
+#endif
     for (i = 0; i < g_nvis; i++) claim_at(g_vis[i].x, g_vis[i].y, glyph_bm(g_vis[i].g), 1, 0);
     /* 影・縁取り */
     g_nsh = 0;
@@ -395,7 +412,7 @@ static void hires_frame(uint32_t *o, uint32_t pitch4)
 }
 /* ------------------------------------------------------------ 画像の中の文字（Darklands の方式）
  * 'I' 節: u32 件数, {u16 x, y, w, h; u8 字の色1 最小, 最大, 字の色2 最小, 最大, 字の色3 最小, 最大, 大きさ,
- *          旗（1 左寄せ, 2 太字, 4 網かけの地）, 描く色（0 なら字の色1 で多い色）, 0; 型[(w*h+7)/8]; u16 長さ; 本文（\n で改行）}
+ *          旗（1 左寄せ, 2 太字, 4 網かけの地, 8 字の色 3 の点が 8 以上要る）, 描く色（0 なら字の色1 で多い色）, 0; 型[(w*h+7)/8]; u16 長さ; 本文（\n で改行）}
  * 範囲の中で字の色の点の並びが型とほぼ同じなら、英字を地の色で消して、日本語（東雲 16）を描く */
 static void img_glyph(uint32_t *o, uint32_t pitch4, int ox, int oy, int sc, const uint16_t *rows, int gw, uint32_t col)
 {
@@ -457,7 +474,7 @@ static void img_draw(uint32_t *o, uint32_t pitch4)
                 if (c >= e[12] && c <= e[13]) n3++;
             }
         if (!on || hit * 100 < on * (e[17] ? 95 : 70) || extra * 100 > on * 15) continue;
-        if (e[17] && n3 < 8) continue;     /* 頭の字の色がある項目（強調の状態）: 字の色 3 の点（赤い頭文字）が要る */
+        if ((e[17] || (fl & 8)) && n3 < 8) continue;     /* 頭の字の色がある項目（強調の状態）や旗 8: 字の色 3 の点（赤い字）が要る */
         if (nd < 64) { dr[nd][0] = x0; dr[nd][1] = y0; dr[nd][2] = w; dr[nd][3] = h; nd++; }
         {
             int first = 1;   /* 英字を消す: 字の色の点を、左右で近い字でない点の色にする */

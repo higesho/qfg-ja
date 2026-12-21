@@ -140,18 +140,20 @@ static DWORD WINAPI dump_thread(LPVOID p)
         if (GetFileAttributesA(rq) == INVALID_FILE_ATTRIBUTES) continue;
         {
             FILE *f;
-            uint8_t *buf = (uint8_t*)malloc(0x110000);
-            uint32_t a;
-            for (a = 0; a < 0x110000; a++) {
+            uint32_t a, sz = 0x110000;
+            uint8_t *buf;
+            if ((f = fopen(rq, "r")) != NULL) { unsigned v = 0; if (fscanf(f, "%x", &v) == 1 && v > sz && v <= 0x2000000) sz = v; fclose(f); }   /* mem.req に 16 進の大きさ（32 ビットの作品は 1MB より上も） */
+            buf = (uint8_t*)malloc(sz);
+            for (a = 0; a < sz; a++) {
                 uint8_t *q = ((uint8_t**)A_TLB_READ)[a >> 12];
                 buf[a] = q ? q[a] : 0;
             }
             wsprintfA(ob, "%s\\mem.bin", g_tdir);
-            if ((f = fopen(ob, "wb")) != NULL) { fwrite(buf, 1, 0x110000, f); fclose(f); }
+            if ((f = fopen(ob, "wb")) != NULL) { fwrite(buf, 1, sz, f); fclose(f); }
             free(buf);
             wsprintfA(ob, "%s\\mem.txt", g_tdir);
             if ((f = fopen(ob, "w")) != NULL) {
-                fprintf(f, "cs %05x ip %04x ds %05x ss %05x es %05x sp %04x\n", PHYS_CS, R_IP, PHYS_DS, PHYS_SS, PHYS_ES, R_SP);
+                fprintf(f, "cs %05x ip %04x ds %05x ss %05x es %05x sp %04x eip %08x esp %08x\n", PHYS_CS, R_IP, PHYS_DS, PHYS_SS, PHYS_ES, R_SP, REG32(8), REG32(4));
                 {   const uint32_t *sv = (const uint32_t*)(uintptr_t)(A_SEGPHYS - 48); int k;
                     fprintf(f, "segs-48..+48:");
                     for (k = 0; k < 28; k++) fprintf(f, " %x", sv[k]);
