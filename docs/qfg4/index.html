@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>クエスト・フォー・グローリーIV 日本語化パッチ — クエスト・フォー・グローリー シリーズ 日本語化プロジェクト</title>
+<meta name="description" content="Steam 版 クエスト・フォー・グローリーIV（Quest for Glory IV: Shadows of Darkness）を日本語で遊べるようにする、非公式のファンメイド日本語化パッチ。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="クエスト・フォー・グローリーIV 日本語化パッチ">
+<meta property="og:description" content="Steam 版 クエスト・フォー・グローリーIV（Quest for Glory IV: Shadows of Darkness）を日本語で遊べるようにする、非公式のファンメイド日本語化パッチ。">
+<meta property="og:url" content="https://higesho.github.io/qfg-ja/qfg4/">
+<meta property="og:image" content="https://higesho.github.io/qfg-ja/qfg4/img/cave.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="jpn" id="jpn"><div class="jpn-band"><a class="jpn-home" href="https://higesho.github.io/ja/">日本語化プロジェクト</a></div></header>
+<script src="https://higesho.github.io/ja/nav.js?v=20261221c"></script>
+
+<main class="band">
+<section class="hero">
+<p class="sub">Quest for Glory IV: Shadows of Darkness</p>
+<h1>クエスト・フォー・グローリーIV 日本語化パッチ</h1>
+<p class="tag">Steam 版「Quest for Glory Collection」に入っている「Quest for Glory IV: Shadows of Darkness」（CD 版）を日本語で遊べるようにする、非公式のファンメイド日本語化パッチです。
+人物の台詞や地の文、会話の話題、キャラクター作成とキャラクターシート、持ち物、操作パネル、セーブとロードの画面、タイトルのメニューを日本語で表示します。
+音声は英語のままで、台詞と地の文が日本語の文字で出ます。
+ゲームのフォルダに DLL を一つ置くだけで日本語になり、消せば英語に戻ります。</p>
+<p><a class="dl" href="https://github.com/higesho/qfg-ja/releases/tag/qfg4-v1.0">ダウンロード（GitHub）</a></p>
+</section>
+
+<div class="text">
+<h2>どんなゲーム？</h2>
+<p>クエスト・フォー・グローリーIV は、1994年にシエラ・オンライン社が発表した、アドベンチャーとロールプレイングをまぜたシリーズ第4作です。</p>
+<p>タルナでの戦いのあと、勇者は不思議な力で、闇に覆われた国モルドヴィアの洞窟に飛ばされます。
+目を覚ますと武器も荷物もなく、ここがどこなのかもわかりません。
+勇者は谷の村の人々と出会いながら、モルドヴィアを覆う闇の正体を探ります。
+前作までの勇者を引き継ぐことも、新しい勇者を作ることもできます。</p>
+<p>操作は、画面の上のアイコンで「歩く・見る・使う・話す」を選んでクリックする方式です。
+人と話すときは、話題の一覧から聞きたいことを選びます。</p>
+</div>
+
+<h2>画面</h2>
+<div class="shots">
+  <figure><img src="img/title.png" alt="クエスト・フォー・グローリーIVのタイトル画面" loading="lazy"><figcaption>タイトル画面</figcaption></figure>
+  <figure><img src="img/menu.png" alt="タイトルのメニュー。新しい勇者を作る、勇者を引き継ぐ、ゲームのロード、クレジット、終了が日本語になっている" loading="lazy"><figcaption>タイトルのメニュー</figcaption></figure>
+  <figure><img src="img/chargen.png" alt="キャラクター作成の画面。能力の名前が日本語になっている" loading="lazy"><figcaption>キャラクター作成</figcaption></figure>
+  <figure><img src="img/cave.png" alt="洞窟で目を覚ました勇者の画面。地の文が日本語で出ている" loading="lazy"><figcaption>はじまりの洞窟</figcaption></figure>
+  <figure><img src="img/import.png" alt="勇者の引き継ぎの説明が日本語で出ている画面" loading="lazy"><figcaption>勇者の引き継ぎ</figcaption></figure>
+  <figure><img src="img/panel.png" alt="操作パネル。セーブ、ロード、やり直す、終了、続けるの項目と、詳細・音量・速度・難易度の見出しが日本語になっている" loading="lazy"><figcaption>操作パネル</figcaption></figure>
+</div>
+
+<div class="text">
+<h2>入れ方</h2>
+<ol>
+<li>ダウンロードした <code>QuestForGlory4_JP.zip</code> を開きます。</li>
+<li>中の <code>winmm.dll</code> を、ゲームのフォルダの中の <code>QG4\DOSBOX</code> フォルダ（<code>DOSBox.exe</code> があるフォルダ）に置きます。Steam のライブラリでゲームを右クリックし、「管理」→「ローカルファイルを閲覧」で、ゲームのフォルダが開きます。</li>
+<li>いつもどおり Steam から「Quest for Glory IV」を起動します。</li>
+</ol>
+<p>ゲームのファイルは書き換えません。日本語にしたデータは <code>%LOCALAPPDATA%\QFG_JP</code> に作ります。</p>
+<p>この <code>winmm.dll</code> は第1作〜第3作と共通の新しい版です（I〜IV の訳が入っています）。ほかの作品を遊ぶときは、その作品の <code>DOSBOX</code> フォルダ（<code>QG1\DOSBOX</code>、<code>QG2\DOSBOX</code>、<code>QG3\DOSBOX</code>）に置きます。前の版と置き換えてもかまいません。</p>
+
+<h2>外し方</h2>
+<ul>
+<li><code>QG4\DOSBOX</code> フォルダから <code>winmm.dll</code> を消します。<code>%LOCALAPPDATA%\QFG_JP</code> も消してかまいません。</li>
+</ul>
+<p>セーブデータは英語版と共通です。パッチを入れたり外したりしても、続きから遊べます。</p>
+
+<h2>遊ぶときの注意</h2>
+<ul>
+<li>台詞の文字が出ないときは、操作パネルの「文字表示」をオンにしてください。</li>
+<li>クラニウム博士の扉（マニュアルの記号を押す仕掛け）では、元素の名前のあとに、押す記号の順番を書いています。</li>
+<li>セーブの説明や主人公の名前は英字で入力します。</li>
+<li>第1作〜第3作から勇者を引き継ぐときのセーブファイルも、英語版と同じものが使えます。</li>
+<li>オープニングのクレジットなど、絵として描かれた文字の一部は英語のままです。</li>
+<li>Steam 版に同梱の DOSBox で遊ぶときに日本語になります。ほかの DOSBox や ScummVM では英語のままです。</li>
+</ul>
+
+<h2>ご意見・誤訳の報告</h2>
+<p>誤訳や不自然な訳に気づいたら、<a href="https://github.com/higesho/qfg-ja/issues">GitHub の Issues</a> で教えてください。</p>
+
+<h2>クレジット</h2>
+<ul>
+<li>日本語の表示に東雲フォント（パブリックドメイン）と美咲フォント（Copyright (C) 2002-2021 Num Kadoma）を使っています。</li>
+<li>このパッチの使用は自己責任でお願いします。配布物には原作のプログラムやデータは入っていません。</li>
+</ul>
+</div>
+</main>
+
+<footer class="foot"><div class="band">
+  <p>非公式のファン翻訳です。開発元・販売元とは関係ありません。</p>
+  <p>Quest for Glory は Activision Publishing, Inc. の商標です。ゲームの画像・文章の権利は原作の権利者にあります。</p>
+</div></footer>
+</body>
+</html>
