@@ -1,6 +1,6 @@
 /*
  * テスト用: DOSBox の画面（SDL の画面サーフェス）を BMP に書き出す。環境変数 QF_TEST=1 のときだけ動く。
- * 共有メモリ "QF_TESTIO": magic, req, ack, frame, path[260]
+ * 共有メモリ "QF_TESTIO"（環境変数 QF_GAME があれば "QF_TESTIO_" + QF_GAME）: magic, req, ack, frame, path[260]
  *   tools/win.py shot が path を書いて req を増やす → ここで path に BMP を書き、ack = req にする。
  * ウィンドウの描画（PrintWindow や画面の取り込み）に頼らないので、ウィンドウが白いままでも撮れる。
  */
@@ -186,10 +186,12 @@ static void patch_iat(HMODULE m, const char *dll, const char *fn, void *hook, vo
 
 void testio_init(void)
 {
-    char v[8];
+    char v[8], nm[48], gm[16];
     HANDLE h;
     if (!GetEnvironmentVariableA("QF_TEST", v, sizeof v) || v[0] != '1') return;
-    h = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, sizeof(shm_t), "QF_TESTIO");
+    lstrcpyA(nm, "QF_TESTIO");
+    if (GetEnvironmentVariableA("QF_GAME", gm, sizeof gm) > 0) wsprintfA(nm, "QF_TESTIO_%s", gm);
+    h = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, sizeof(shm_t), nm);
     if (!h) return;
     g_shm = (shm_t*)MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(shm_t));
     if (!g_shm) return;

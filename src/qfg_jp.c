@@ -25,6 +25,7 @@ void testio_init(void);
 #endif
 
 static char g_dir[MAX_PATH];
+static char g_tdir[MAX_PATH];                /* 試験の入出力（log・drawn・*.req・*.bin）。試験版で QF_GAME があれば g_dir\<QF_GAME> */
 #ifndef QF_TEST
 #define dbg(...) ((void)0)
 #else
@@ -36,7 +37,7 @@ static void dbg(const char *fmt, ...)
     if (!g_logon) return;
     if (!g_log) {
         char p[MAX_PATH];
-        wsprintfA(p, "%s\\log.txt", g_dir);
+        wsprintfA(p, "%s\\log.txt", g_tdir);
         g_log = fopen(p, "a");
         if (!g_log) return;
     }
@@ -145,6 +146,7 @@ static const game_t GAMES[] = {
     {"QG1", "SCIDHUV.EXE", 0, 0, 0, NULL, 0},
     {"QG2", "SCIV.EXE", 1, 1, 0, NULL, 0},
     {"QG3", "SIERRA.EXE", 0, 1, 1, "MESSAGE.MAP", 1},
+    {"QG4", "SIERRA.EXE", 0, 0, 0, "FLYBY.AVI", 0},      /* 32 ビット（sci32.inc） */
 };
 /* 表の項目の形（今の作品）。項目の位置 q から巻の位置を読む／書く */
 static int g_m5;
@@ -800,7 +802,7 @@ static void drawn_flush(void)
     {
         char p[MAX_PATH];
         FILE *f;
-        wsprintfA(p, "%s\\drawn.txt", g_dir);
+        wsprintfA(p, "%s\\drawn.txt", g_tdir);
         if ((f = fopen(p, "ab")) != NULL) { fwrite(g_dr, 1, strlen(g_dr), f); fputc('\n', f); fclose(f); }
     }
 }
@@ -812,11 +814,17 @@ static void drawn_add(uint8_t c, int x, int y, int w)
 }
 #endif
 /* StdChar の「shl bx,1 / add si,es:[bx+si+6]」の代わり。es:si = 字体, bx = 字 */
+static int g_sci32;
+static uint32_t __cdecl cb_char32(void);
+static uint32_t __cdecl cb_longest32(void);
 static uint32_t __cdecl cb_char(void)
 {
+    if (g_sci32) return cb_char32();
+    {
     uint32_t es = PHYS_ES, ds = PHYS_DS;
     uint16_t bx = R_BX, si = R_SI, at = (uint16_t)(R_IP - 4);
     uint8_t c = (uint8_t)bx;
+    if (g_sci0) { g_pk_ds = ds; pk_drawn(c); }
     uint16_t go = rw(es + (uint16_t)(si + 6 + 2 * c));
     int x = (int16_t)rw(ds + g_v_x), y;
     if (g_sci0) { uint16_t port = rw(ds + g_v_port); y = (int16_t)rw(ds + (uint16_t)(port + 0x12)) + (int16_t)rw(ds + (uint16_t)(port + 6)); }
@@ -840,6 +848,7 @@ static uint32_t __cdecl cb_char(void)
     SET16(6, (uint16_t)(si + go));
     SET16(8, at + 6);
     return 0;
+    }
 }
 
 /* ------------------------------------------------------------ 折り返し（GetLongest の作り直し）
@@ -905,6 +914,8 @@ static int break_before(uint32_t ds, uint16_t s, uint16_t start)
 }
 static uint32_t __cdecl cb_longest(void)
 {
+    if (g_sci32) return cb_longest32();
+    {
     uint32_t ds = PHYS_DS, ss = PHYS_SS;
     uint16_t sp = R_SP, at = (uint16_t)(R_IP - 4);
     uint16_t pp = rw(ss + (uint16_t)(sp + 4));
@@ -954,6 +965,7 @@ static uint32_t __cdecl cb_longest(void)
     SET16(0, (uint16_t)ret);
     SET16(8, (uint16_t)(at + g_gl_ret));       /* 関数の retf へ */
     return 0;
+    }
 }
 
 #define NCB 2
@@ -983,6 +995,8 @@ static int install_callbacks(void)
     return 1;
 }
 static void put_cb(uint8_t *p, int k) { p[0] = 0xfe; p[1] = 0x38; p[2] = (uint8_t)(g_cb_base + k); p[3] = 0; }
+#define IS32(gm) (!strcmp((gm)->id, "QG4"))
+#include "sci32.inc"
 
 /* SCI1.1 の 16 ビットのインタプリタ（QG1 VGA の SCIDHUV.EXE）。成功で 1 */
 static int patch_interp(uint8_t *b, uint32_t n)
@@ -1040,6 +1054,8 @@ static int find_first(const uint8_t *b, uint32_t n, const short *pat, int len, u
     }
     return -1;
 }
+#include "pick.inc"
+
 /* SCI0 の 16 ビットのインタプリタ（QG2 の SCIV.EXE を LZEXE から戻したもの）。成功で 1 */
 static int patch_interp0(uint8_t *b, uint32_t n)
 {
@@ -1092,6 +1108,7 @@ static int patch_interp0(uint8_t *b, uint32_t n)
             }
         }
     }
+    pk_find(b, n, hdr);
     g_sci0 = 1;
     dbg("interp0: stdchar hook %x getlongest %x (retf +%x) port %04x x %04x\n", k, g, g_gl_ret, g_v_port, g_v_x);
     return 1;
@@ -1115,7 +1132,7 @@ static const char *interp_path(const char *orig, const game_t *gm, char *buf)
         if (!u) { dbg("interp0: not LZEXE 0.91\n"); return NULL; }
         b = u; n = un;
     }
-    if (gm->sci0 ? !patch_interp0(b, n) : !patch_interp(b, n)) { free(b); return NULL; }
+    if (IS32(gm) ? !patch_interp32(b, n) : gm->sci0 ? !patch_interp0(b, n) : !patch_interp(b, n)) { free(b); return NULL; }
     if (!file_exists(buf)) {   /* 前の版の写しを消してから書く */
         char pat[MAX_PATH], old[MAX_PATH];
         WIN32_FIND_DATAA fd;
@@ -1168,6 +1185,10 @@ static FILE *__cdecl hook_fopen(const char *name, const char *mode)
             else if (!_stricmp(bn, "FONT.000") && file_exists(g_font0copy)) pp = g_font0copy;
         }
     } else if (!_stricmp(bn, "FONT.000")) {
+        pp = NULL;
+    } else if (IS32(gm) && (!_stricmp(bn, "RESOURCE.MAP") || !_stricmp(bn, "RESOURCE.000"))) {
+        if (build_resources32(dir, gm)) pp = !_stricmp(bn, "RESOURCE.MAP") ? g_mapcopy : g_volcopy;
+    } else if (IS32(gm) && _stricmp(bn, gm->exe)) {
         pp = NULL;
     } else if (!_stricmp(bn, "RESOURCE.MAP") || !_stricmp(bn, "RESOURCE.000")) {
         if (build_resources(dir, gm)) pp = !_stricmp(bn, "RESOURCE.MAP") ? g_mapcopy : g_volcopy;
@@ -1236,7 +1257,11 @@ static void init(HMODULE self)
     if (!GetEnvironmentVariableA("LOCALAPPDATA", la, MAX_PATH)) return;
     wsprintfA(g_dir, "%s\\QFG_JP", la);
     CreateDirectoryA(g_dir, NULL);
+    lstrcpyA(g_tdir, g_dir);
 #ifdef QF_TEST
+    {   char gm[16];   /* 作品ごとに分ける（並行して別の作品を試せるように） */
+        if (GetEnvironmentVariableA("QF_GAME", gm, sizeof gm) > 0) { wsprintfA(g_tdir, "%s\\%s", g_dir, gm); CreateDirectoryA(g_tdir, NULL); }
+    }
     g_logon = GetEnvironmentVariableA("QF_LOG", v, sizeof v) > 0 ? (v[0] == '2' ? 2 : 1) : 0;
     g_nohi = GetEnvironmentVariableA("QF_NOHI", v, sizeof v) > 0;
 #endif
@@ -1253,6 +1278,10 @@ static void init(HMODULE self)
 #endif
     g_enabled = 1;
     hires_init();
+#ifdef QF_TEST
+    if (GetEnvironmentVariableA("QF_NOPICK", v, sizeof v) == 0)
+#endif
+    pick_init();
     dbg("QFG JP active, blob %08X, %d glyphs\n", g_blob_crc, g_ngl);
 }
 

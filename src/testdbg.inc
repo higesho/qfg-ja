@@ -47,7 +47,7 @@ static void trace_run(uint32_t lo, uint32_t hi, int secs)
         Sleep(50);
     }
     for (pg = lo >> 12; pg <= (hi - 1) >> 12; pg++) tr[pg] = g_membase;
-    wsprintfA(ob, "%s\\trace.txt", g_dir);
+    wsprintfA(ob, "%s\\trace.txt", g_tdir);
     if ((f = fopen(ob, "w")) != NULL) {
         for (i = 0; i < g_ntr; i++) fprintf(f, "%05x %04x n %u lo %05x hi %05x\n", g_tr[i].cs, g_tr[i].ip, g_tr[i].n, g_tr[i].lo, g_tr[i].hi);
         fclose(f);
@@ -104,23 +104,23 @@ static void hook_dump(void)
     char ob[MAX_PATH];
     FILE *f;
     int i;
-    wsprintfA(ob, "%s\\hooks.txt", g_dir);
+    wsprintfA(ob, "%s\\hooks.txt", g_tdir);
     if ((f = fopen(ob, "w")) == NULL) return;
     for (i = 0; i < g_nhc; i++)
         fprintf(f, "%05x from %04x:%04x n %u args %04x %04x %04x %04x\n", g_hc[i].at, g_hc[i].rcs, g_hc[i].rip, g_hc[i].n, g_hc[i].a[0], g_hc[i].a[1], g_hc[i].a[2], g_hc[i].a[3]);
     fclose(f);
 }
-/* テスト用: g_dir\mem.req があれば、DOS のメモリ 1MB とレジスタを mem.bin / mem.txt に書く */
+/* テスト用: g_tdir\mem.req があれば、DOS のメモリ 1MB とレジスタを mem.bin / mem.txt に書く */
 static DWORD WINAPI dump_thread(LPVOID p)
 {
     char rq[MAX_PATH], ob[MAX_PATH];
     (void)p;
-    wsprintfA(rq, "%s\\mem.req", g_dir);
+    wsprintfA(rq, "%s\\mem.req", g_tdir);
     for (;;) {
         char tq[MAX_PATH];
         FILE *tf;
         Sleep(100);
-        wsprintfA(tq, "%s\\trace.req", g_dir);
+        wsprintfA(tq, "%s\\trace.req", g_tdir);
         if ((tf = fopen(tq, "r")) != NULL) {
             unsigned lo = 0, hi = 0; int secs = 5;
             fscanf(tf, "%x %x %d", &lo, &hi, &secs);
@@ -128,14 +128,14 @@ static DWORD WINAPI dump_thread(LPVOID p)
             DeleteFileA(tq);
             trace_run(lo, hi, secs);
         }
-        wsprintfA(tq, "%s\\hook.req", g_dir);
+        wsprintfA(tq, "%s\\hook.req", g_tdir);
         if ((tf = fopen(tq, "r")) != NULL) {
             unsigned a;
             while (fscanf(tf, "%x", &a) == 1) hook_install(a);
             fclose(tf);
             DeleteFileA(tq);
         }
-        wsprintfA(tq, "%s\\hookdump.req", g_dir);
+        wsprintfA(tq, "%s\\hookdump.req", g_tdir);
         if (GetFileAttributesA(tq) != INVALID_FILE_ATTRIBUTES) { hook_dump(); DeleteFileA(tq); }
         if (GetFileAttributesA(rq) == INVALID_FILE_ATTRIBUTES) continue;
         {
@@ -146,10 +146,10 @@ static DWORD WINAPI dump_thread(LPVOID p)
                 uint8_t *q = ((uint8_t**)A_TLB_READ)[a >> 12];
                 buf[a] = q ? q[a] : 0;
             }
-            wsprintfA(ob, "%s\\mem.bin", g_dir);
+            wsprintfA(ob, "%s\\mem.bin", g_tdir);
             if ((f = fopen(ob, "wb")) != NULL) { fwrite(buf, 1, 0x110000, f); fclose(f); }
             free(buf);
-            wsprintfA(ob, "%s\\mem.txt", g_dir);
+            wsprintfA(ob, "%s\\mem.txt", g_tdir);
             if ((f = fopen(ob, "w")) != NULL) {
                 fprintf(f, "cs %05x ip %04x ds %05x ss %05x es %05x sp %04x\n", PHYS_CS, R_IP, PHYS_DS, PHYS_SS, PHYS_ES, R_SP);
                 {   const uint32_t *sv = (const uint32_t*)(uintptr_t)(A_SEGPHYS - 48); int k;

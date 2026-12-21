@@ -16,6 +16,10 @@
 /* DOSBox の番地は dbx.inc（型で探したもの）。0.74 には縦横比の表（Scaler_Aspect）を使う形が無いので、
  * 出力の行数がちょうど 200 x 倍率のときだけ描き直す（縦横比の補正は overlay / opengl の表示のときだけ使える。dl_jp.c の conf の写しを参照） */
 static int g_hires;
+static volatile int g_pk_want;                /* 命令の選択窓を開く（pick.inc） */
+static volatile uint32_t g_pk_ds;
+static void pk_modal(void);
+static void pk_drawn(uint8_t c);
 typedef uint32_t (__cdecl *gstart_t)(uint8_t **, uint32_t *);
 typedef void (__cdecl *gend_t)(const uint16_t *);
 static gstart_t real_gstart;
@@ -569,9 +573,9 @@ static void __cdecl my_gend(const uint16_t *changed)
     {   /* tools/win.py glshot: dump.req があれば出力の画面（32 ビット）を out.bin に書く（先頭に幅と高さ） */
         char rq[MAX_PATH], ob[MAX_PATH];
         FILE *f;
-        wsprintfA(rq, "%s\\dump.req", g_dir);
+        wsprintfA(rq, "%s\\dump.req", g_tdir);
         if (ok && GetFileAttributesA(rq) != INVALID_FILE_ATTRIBUTES) {
-            wsprintfA(ob, "%s\\out.bin", g_dir);
+            wsprintfA(ob, "%s\\out.bin", g_tdir);
             if ((f = fopen(ob, "wb")) != NULL) {
                 int yy, wh[2];
                 wh[0] = SW * g_S; wh[1] = g_oy[SH];
@@ -581,9 +585,9 @@ static void __cdecl my_gend(const uint16_t *changed)
             }
             DeleteFileA(rq);
         }
-        wsprintfA(rq, "%s\\src.req", g_dir);      /* 拡大前の画面（色番号 320x200）と色表 */
+        wsprintfA(rq, "%s\\src.req", g_tdir);      /* 拡大前の画面（色番号 320x200）と色表 */
         if (ok && GetFileAttributesA(rq) != INVALID_FILE_ATTRIBUTES) {
-            wsprintfA(ob, "%s\\src.bin", g_dir);
+            wsprintfA(ob, "%s\\src.bin", g_tdir);
             if ((f = fopen(ob, "wb")) != NULL) {
                 fwrite((const void*)(uintptr_t)A_SRCCACHE, 1, SW * SH, f);
                 fwrite(g_lut, 4, 256, f);
@@ -605,6 +609,7 @@ static void __cdecl my_gend(const uint16_t *changed)
     g_fbuf = NULL;
     *(volatile uint8_t*)(uintptr_t)A_CLRCACHE = 1;
     real_gend(changed);
+    if (g_pk_want) pk_modal();
 }
 /* DOSBox の中の GFX_StartUpdate / GFX_EndUpdate を呼ぶところ（call rel32）を、ここの関数へ向け直す */
 static int redirect_calls(uint32_t target, const void *fn)
