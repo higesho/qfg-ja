@@ -113,8 +113,8 @@ def key(names):
                 post_key(m, 'space' if ch == ' ' else ch.lower(), 0.12)
         elif n.startswith('wait:'):
             time.sleep(float(n[5:]))
-        elif n.startswith('ctrl+') or n.startswith('alt+'):   # 修飾キーを押したまま
-            mk = (306, 0x1d) if n.startswith('ctrl+') else (308, 0x38)
+        elif n.startswith('ctrl+') or n.startswith('alt+') or n.startswith('shift+'):   # 修飾キーを押したまま
+            mk = (306, 0x1d) if n.startswith('ctrl+') else (308, 0x38) if n.startswith('alt+') else (304, 0x2a)
             send_ev(m, 2, *mk); time.sleep(0.1)
             post_key(m, n.split('+', 1)[1].lower())
             send_ev(m, 3, *mk); time.sleep(0.1)

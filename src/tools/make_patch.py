@@ -37,6 +37,49 @@ def sec(t, body):
     return t.encode() + struct.pack('<I', len(body)) + body
 
 
+SCI0_GAMES = ('QG2',)
+
+
+def sci0_sections(game, tr, units, cd, secs, errors, stats):
+    """SCI0: 'S'（スクリプトの文字列 {u16 番号, u16 位置, u32 crc, u16 長さ, 本文}）と 'X'（TEXT の行、同じ形で位置の代わりに行）"""
+    from keep0 import keep
+    crcs = json.load(open(T('text', 'src', game + '_crc.json'), encoding='utf-8'))
+    ss, xs = [], []
+    done = 0
+    skip = set(os.environ.get('QG2_SKIP', '').split(','))     # 試験: 飛ばす番号（S810 / T70 / 810）
+    for u in units:
+        if keep(u['id'], u['en']): continue
+        g_, k_, n_, p_ = u['id'].split(':')
+        if n_ in skip or k_ + n_ in skip or u['id'] in skip: continue
+        if os.environ.get('QG2_ONLY') and u['id'] not in os.environ['QG2_ONLY'].split(','): continue
+        ja = tr.get(u['id'])
+        if ja is None: continue
+        done += 1
+        en = u['en']
+        j = ja.strip(' ')
+        lead = len(en) - len(en.lstrip(' ')); trail = len(en) - len(en.rstrip(' '))
+        j = ' ' * lead + j + ' ' * trail
+        j = j.replace('\r\n', '\n')
+        if re.match(r'^[A-Z][A-Za-z\' -]*:$', en) and not j.endswith((':', '：')): j = j.rstrip() + ':'   # 台詞の窓の見出し
+        j = j.replace('：', ':') if re.match(r'^[A-Z][A-Za-z\' -]*:$', en) else j
+        fe = re.findall(r'%[-+0-9.]*[a-zA-Z]', en); fj = re.findall(r'%[-+0-9.]*[a-zA-Z]', j)
+        if fe[:len(fj)] != fj: errors.append('%s: format %s -> %s' % (u['id'], fe, fj))
+        for cid in [u['id']] + u.get('dup', []):
+            if keep(cid, en): continue
+            crc, crlf = crcs[cid]
+            b = cd.enc(j.replace('\n', '\r\n') if crlf else j)
+            if 0 in b: errors.append('%s: NUL' % cid); b = b.replace(b'\0', b'')
+            g, kind, num, pos = cid.split(':')
+            (ss if kind == 'S' else xs).append((int(num), int(pos, 16) if kind == 'S' else int(pos), crc, b))
+    for t, ents in (('S', ss), ('X', xs)):
+        ents.sort()
+        hb = game.encode().ljust(4, b'\0') + struct.pack('<I', len(ents))
+        for n, off, crc, b in ents: hb += struct.pack('<HHIH', n, off, crc, len(b)) + b
+        secs.append(sec(t, hb))
+    stats[game] = (done, len([u for u in units if not keep(u['id'], u['en'])]))
+    print('%s: script strings %d, text lines %d' % (game, len(ss), len(xs)))
+
+
 def main():
     cd = qfmt.Codec()
     secs = []
@@ -44,6 +87,9 @@ def main():
     for game in GAMES:
         tr = load_tr(game)
         units = json.load(open(T('text', 'src', game + '_msg.json'), encoding='utf-8'))
+        if game in SCI0_GAMES:
+            sci0_sections(game, tr, units, cd, secs, errors, stats)
+            continue
         bymsg = {}
         done = 0
         for u in units:

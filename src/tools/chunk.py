@@ -24,11 +24,15 @@ def main(game):
         json.dump(cur, open(os.path.join(out, 'c%03d.json' % k), 'w', encoding='utf-8'), ensure_ascii=False, indent=0)
         k += 1; cur, n = [], 0
     prev_room = None
+    sci0 = game == 'QG2'
+    if sci0:
+        from keep0 import keep
     for u in units:
-        room = u['id'].split(':')[1]
+        if sci0 and keep(u['id'], u['en']): continue
+        room = u['id'].split(':')[2 if sci0 else 1]
         if cur and ((n + len(u['en']) > LIMIT and room != prev_room) or n > LIMIT * 1.5):
             flush()
-        x = {'id': u['id'], 'en': u['en'], 'talker': u['talker']}
+        x = {'id': u['id'], 'en': u['en']} if sci0 else {'id': u['id'], 'en': u['en'], 'talker': u['talker']}
         if is_label(u['en']):
             x['label_max'] = max(2, math.ceil(len(u['en'].strip()) * 5 / 8))
         cur.append(x)

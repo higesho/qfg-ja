@@ -1,4 +1,5 @@
 # SCI リソースの読み書き（SCI0 / SCI1 / SCI1.1）
+#   python -I tools/sci.py list0|dump0|test0 GAMEDIR ...  SCI0（QG2）
 #   python -I tools/sci.py list GAMEDIR            リソースの一覧
 #   python -I tools/sci.py dump GAMEDIR TYPE NUM OUT
 import sys, os, struct
@@ -136,7 +137,7 @@ def lzw_sci0(data, outlen):
 
 def huffman(data, outlen):
     n = data[0]
-    term = data[1]
+    term = data[1] | 0x100
     nodes = data[2:2 + n * 2]
     br_d = data[2 + n * 2:]
     # MSB first
@@ -164,61 +165,54 @@ def huffman(data, outlen):
     out = bytearray()
     while len(out) < outlen:
         c, lit = getc()
-        if c & 0x100: out.append(c & 0xff); continue
         if c == term: break
-        out.append(c)
+        out.append(c & 0xff)
     return bytes(out)
 
 
 def lzw1(data, outlen):
-    # SCI1 方式 2（LZW, MSB first, 9-12 bit）。ScummVM DecompressorLZW::unpackLZW1
+    # SCI01/SCI1 の方式 2（LZW1, MSB first, 9-12 bit）。ScummVM DecompressorLZW::unpackLZW1 と同じ手順
     out = bytearray()
-    bp = [0]
+    nbits = len(data) * 8
+    bp = 0
     def get(n):
+        nonlocal bp
         v = 0
         for _ in range(n):
-            byte = data[bp[0] >> 3] if (bp[0] >> 3) < len(data) else 0
-            v = (v << 1) | ((byte >> (7 - (bp[0] & 7))) & 1)
-            bp[0] += 1
+            byte = data[bp >> 3] if (bp >> 3) < len(data) else 0
+            v = (v << 1) | ((byte >> (7 - (bp & 7))) & 1)
+            bp += 1
         return v
-    stak = []
-    lastchar = 0; lastbits = 0
+    tokens = [0] * 0x1004; lastchar = [0] * 0x1004
     numbits = 9; endtoken = 0x1ff; curtoken = 0x102
-    tokenlist = [0] * 4096; tokenlengthlist = [0] * 4096
-    # 辞書は (prefix, char)
-    pref = [0] * 4096; chars = [0] * 4096
-    decrypt = 0
-    prev = -1
-    while len(out) < outlen:
-        tok = get(numbits)
-        if tok == 0x101: break
-        if tok == 0x100:
-            numbits = 9; endtoken = 0x1ff; curtoken = 0x102; prev = -1
+    state = 0; lastbits = 0; lastc = 0
+    while len(out) < outlen and bp < nbits:
+        if state == 0:
+            lastbits = get(numbits)
+            lastc = lastbits & 0xff
+            out.append(lastc)
+            state = 1
             continue
-        if prev == -1:
-            out.append(tok & 0xff); lastchar = tok; prev = tok
+        token = get(numbits)
+        if token == 0x101: break
+        if token == 0x100:
+            state = 0; numbits = 9; endtoken = 0x1ff; curtoken = 0x102
             continue
-        if tok >= curtoken:
-            # KwKwK
-            s = []
-            t = prev
-            while t > 0xff: s.append(chars[t]); t = pref[t]
-            s.append(t)
-            s = s[::-1]
-            s.append(s[0])
-        else:
-            s = []
-            t = tok
-            while t > 0xff: s.append(chars[t]); t = pref[t]
-            s.append(t)
-            s = s[::-1]
-        out += bytes(s)
-        if curtoken <= 0xfff:
-            pref[curtoken] = prev; chars[curtoken] = s[0]
+        orig = token
+        stak = []
+        if token >= curtoken:
+            stak.append(lastc); token = lastbits
+        while token > 0xff and token < 0x1004:
+            stak.append(lastchar[token]); token = tokens[token]
+        lastc = token & 0xff
+        stak.append(lastc)
+        out += bytes(reversed(stak))
+        if curtoken <= endtoken:
+            tokens[curtoken] = lastbits; lastchar[curtoken] = lastc
             curtoken += 1
-            if curtoken > endtoken and numbits < 12:
-                numbits += 1; endtoken = (endtoken << 1) | 1
-        prev = tok
+            if curtoken == endtoken and numbits < 12:
+                numbits += 1; endtoken = (endtoken << 1) + 1
+        lastbits = orig
     return bytes(out[:outlen])
 
 
@@ -302,6 +296,88 @@ class Game:
     def list(self, t):
         return sorted(n for (tt, n) in self.entries if tt == t)
 
+
+TYPES0 = {0: 'view', 1: 'pic', 2: 'script', 3: 'text', 4: 'sound', 5: 'memory', 6: 'vocab', 7: 'font', 8: 'cursor', 9: 'patch'}
+EXT0 = {'view': 'VIEW', 'pic': 'PIC', 'script': 'SCRIPT', 'text': 'TEXT', 'sound': 'SOUND', 'vocab': 'VOCAB', 'font': 'FONT',
+        'cursor': 'CURSOR', 'patch': 'PATCH'}
+# SCI0 の後期（QG2）は方式の番号が SCI01 と同じ: 0 なし, 1 HUFFMAN, 2 LZW1
+METH0 = {0: 0, 1: 'huff', 2: 3}
+
+
+class Game0:
+    """SCI0 の RESOURCE.MAP（6 バイト: u16 型<<11|番号, u32 巻<<26|位置）と RESOURCE.00N、パッチファイル（VOCAB.913 など）"""
+    def __init__(self, d, mapname='RESOURCE.MAP'):
+        self.dir = d
+        self.map = open(os.path.join(d, mapname), 'rb').read()
+        self.entries = {}
+        self.order = []
+        m = self.map
+        for q in range(0, len(m) - 5, 6):
+            i, v = struct.unpack_from('<HI', m, q)
+            if i == 0xffff and v == 0xffffffff: break
+            k = (i >> 11, i & 0x7ff)
+            self.entries[k] = (v >> 26, v & 0x3ffffff)
+            self.order.append(k)
+
+    def vol(self, v):
+        return os.path.join(self.dir, 'RESOURCE.%03d' % v)
+
+    def raw(self, t, num):
+        v, off = self.entries[(t, num)]
+        with open(self.vol(v), 'rb') as f:
+            f.seek(off)
+            rid, psz, usz, meth = struct.unpack('<HHHH', f.read(8))
+            data = f.read(psz - 4)
+        return rid >> 11, rid & 0x7ff, psz - 4, usz, meth, data
+
+    def patch_file(self, t, num):
+        ext = EXT0.get(TYPES0.get(t))
+        if not ext: return None
+        for fn in os.listdir(self.dir):
+            if fn.upper() == '%s.%03d' % (ext, num):
+                return os.path.join(self.dir, fn)
+        return None
+
+    def get(self, t, num, patches=True):
+        if patches:
+            pf = self.patch_file(t, num)
+            if pf:
+                d = open(pf, 'rb').read()             # パッチファイル: u8 型|0x80, u8 追加の見出しの長さ, 中身
+                return d[2 + d[1]:]
+        rt, rn, psz, usz, meth, data = self.raw(t, num)
+        m = METH0[meth]
+        if m == 'huff': return huffman(data, usz)
+        return decompress(m, data, usz)
+
+    def list(self, t):
+        return sorted(n for (tt, n) in self.entries if tt == t)
+
+
+if __name__ == '__main__' and sys.argv[1].endswith('0'):
+    g = Game0(sys.argv[2])
+    from collections import Counter
+    if sys.argv[1] == 'list0':
+        print(Counter(TYPES0.get(t) for (t, n) in g.entries))
+        for t in sorted(set(t for t, n in g.entries)):
+            print(TYPES0.get(t), g.list(t))
+    elif sys.argv[1] == 'dump0':
+        t = [k for k, v in TYPES0.items() if v == sys.argv[3]][0]
+        d = g.get(t, int(sys.argv[4]))
+        open(sys.argv[5], 'wb').write(d)
+        print(len(d))
+    elif sys.argv[1] == 'test0':        # 型を指定して全部ほどけるか
+        ts = [int(x) for x in sys.argv[3].split(',')]
+        bad = Counter()
+        for (t, n) in g.order:
+            if t not in ts: continue
+            rt, rn, psz, usz, meth, data = g.raw(t, n)
+            try:
+                d = g.get(t, n, patches=False)
+                if len(d) != usz: bad[(t, meth, 'len')] += 1
+            except Exception as e:
+                bad[(t, meth, str(e)[:30])] += 1
+        print('bad', bad)
+    sys.exit()
 
 if __name__ == '__main__':
     g = Game(sys.argv[2])
