@@ -5,7 +5,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 for f in ('mem.bin', 'mem.txt'):
     p = os.path.join(D, f)
     if os.path.exists(p): os.remove(p)
-open(os.path.join(D, 'mem.req'), 'w').close()
+open(os.path.join(D, 'mem.req'), 'w').write(os.environ.get('QF_MEMSZ', ''))   # 16 進の大きさ（既定 110000）
 t = time.time()
 while os.path.exists(os.path.join(D, 'mem.req')):
     if time.time() - t > 10: raise SystemExit('timeout')
