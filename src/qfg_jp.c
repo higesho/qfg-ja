@@ -136,11 +136,29 @@ typedef struct {
     const char *id;           /* "QG1" */
     const char *exe;          /* インタプリタのファイル名（同じフォルダにあれば、その作品） */
     int sci0;                 /* 1: SCI0（表・巻・インタプリタの形が違う） */
+    int lz;                   /* 1: インタプリタが LZEXE で縮めてある */
+    int m5;                   /* 1: 表の項目が 5 バイト（u16 番号, u24 位置/2）。0: 6 バイト */
+    const char *mark;         /* 同じ名前のインタプリタの作品を見分けるファイル（NULL: 見ない） */
+    int msgvol;               /* 1: メッセージは MESSAGE.MAP / RESOURCE.MSG にある */
 } game_t;
 static const game_t GAMES[] = {
-    {"QG1", "SCIDHUV.EXE", 0},
-    {"QG2", "SCIV.EXE", 1},
+    {"QG1", "SCIDHUV.EXE", 0, 0, 0, NULL, 0},
+    {"QG2", "SCIV.EXE", 1, 1, 0, NULL, 0},
+    {"QG3", "SIERRA.EXE", 0, 1, 1, "MESSAGE.MAP", 1},
 };
+/* 表の項目の形（今の作品）。項目の位置 q から巻の位置を読む／書く */
+static int g_m5;
+#define MSTEP ((uint32_t)(g_m5 ? 5 : 6))
+static uint32_t ment_get(const uint8_t *m, uint32_t q)
+{
+    if (g_m5) return ((uint32_t)m[q + 2] | ((uint32_t)m[q + 3] << 8) | ((uint32_t)m[q + 4] << 16)) * 2;
+    return *(const uint32_t*)(m + q + 2);
+}
+static void ment_set(uint8_t *m, uint32_t q, uint32_t off)
+{
+    if (g_m5) { off >>= 1; m[q + 2] = (uint8_t)off; m[q + 3] = (uint8_t)(off >> 8); m[q + 4] = (uint8_t)(off >> 16); }
+    else *(uint32_t*)(m + q + 2) = off;
+}
 #define NGAMES (sizeof GAMES / sizeof GAMES[0])
 static const uint8_t *sec_of(const uint8_t *const *tab, int n, const char *id)
 {
@@ -170,25 +188,26 @@ static const uint8_t *msg_of(const uint8_t *ms, uint16_t n)
  * 以上は 11 バイト。+5 が本文の位置）, 本文（NUL 終わり） */
 static uint8_t *make_msg(const uint8_t *src, uint32_t sn, const uint8_t *ent, uint32_t *outn)
 {
-    uint32_t ver, rs, cnt, i, pos;
+    uint32_t ver, rs, hs, cnt, i, pos;
     uint16_t nr = *(const uint16_t*)(ent + 2);
     uint8_t *o;
     if (sn < 8) return NULL;
     ver = *(const uint32_t*)src;
     rs = ver >= 4000 ? 11 : 10;
-    cnt = *(const uint16_t*)(src + 6);
-    if (8 + cnt * rs > sn) return NULL;
+    hs = ver >= 4000 ? 10 : 8;                   /* 版 4000 以上は見出しに u16 が一つ多い（件数は +8） */
+    cnt = *(const uint16_t*)(src + hs - 2);
+    if (hs + cnt * rs > sn) return NULL;
     o = (uint8_t*)malloc(sn * 4 + 65536);
-    memcpy(o, src, 8 + cnt * rs);
-    pos = 8 + cnt * rs;
+    memcpy(o, src, hs + cnt * rs);
+    pos = hs + cnt * rs;
     for (i = 0; i < cnt; i++) {
-        const uint8_t *r = src + 8 + i * rs, *q = ent + 4, *jt = NULL;
+        const uint8_t *r = src + hs + i * rs, *q = ent + 4, *jt = NULL;
         uint16_t so = *(const uint16_t*)(r + 5), l = 0xffff, k;
         for (k = 0; k < nr; k++) {          /* noun, verb, cond, seq が同じ項目の訳 */
             if (!memcmp(q, r, 4)) { l = *(const uint16_t*)(q + 4); jt = q + 6; break; }
             q += 6 + *(const uint16_t*)(q + 4);
         }
-        *(uint16_t*)(o + 8 + i * rs + 5) = (uint16_t)pos;
+        *(uint16_t*)(o + hs + i * rs + 5) = (uint16_t)pos;
         if (l == 0xffff) {
             uint32_t e = so;
             while (e < sn && src[e]) e++;
@@ -319,6 +338,7 @@ static const game_t *game_of_dir(const char *dir)
     int i;
     for (i = 0; i < (int)NGAMES; i++) {
         wsprintfA(p, "%s%s", dir, GAMES[i].exe);
+        if (GAMES[i].mark) { char mk[MAX_PATH]; wsprintfA(mk, "%s%s", dir, GAMES[i].mark); if (!file_exists(mk)) continue; }
         if (file_exists(p) && (msec_of(GAMES[i].id) || sec_of(g_ssec, g_nssec, GAMES[i].id) || sec_of(g_xsec, g_nxsec, GAMES[i].id))) return &GAMES[i];
     }
     return NULL;
@@ -405,8 +425,8 @@ static uint8_t *vol_get(const uint8_t *map, uint32_t mn, const uint8_t *vol, uin
         uint16_t o = *(const uint16_t*)(map + p + 1), e = *(const uint16_t*)(map + p + 4);
         uint32_t q;
         if (map[p] == t)
-            for (q = o; q + 6 <= e; q += 6) {
-                uint32_t ent = *(const uint32_t*)(map + q + 2), off = ent & 0x0fffffffu;
+            for (q = o; q + MSTEP <= e; q += MSTEP) {
+                uint32_t ent = ment_get(map, q), off = ent & 0x0fffffffu;
                 if (*(const uint16_t*)(map + q) != n || (ent >> 28) || off + 9 > vn) continue;
                 {
                     uint16_t pl = *(const uint16_t*)(vol + off + 3), ul = *(const uint16_t*)(vol + off + 5), me = *(const uint16_t*)(vol + off + 7);
@@ -450,8 +470,8 @@ static uint32_t map_ent(const uint8_t *map, uint32_t mn, uint8_t t, uint16_t n)
         uint16_t o = *(const uint16_t*)(map + p + 1), e = *(const uint16_t*)(map + p + 4);
         uint32_t q;
         if (map[p] == t)
-            for (q = o; q + 6 <= e; q += 6)
-                if (*(const uint16_t*)(map + q) == n && !(*(const uint32_t*)(map + q + 2) >> 28)) return q;
+            for (q = o; q + MSTEP <= e; q += MSTEP)
+                if (*(const uint16_t*)(map + q) == n && !(ment_get(map, q) >> 28)) return q;
         p += 3;
     }
     return 0;
@@ -470,14 +490,15 @@ static void put_res(const char *gd, uint32_t key, uint8_t t, uint16_t n, const u
         free(fb);
     } else {
         uint32_t q = map_ent(nm, mn, t, n);
-        if (!q || bn >= 0xfff0 || *nvn + 9 + bn >= cap) return;
+        if (!q || bn >= 0xfff0 || *nvn + 10 + bn >= cap) return;
+        if (g_m5 && (*nvn & 1)) nv[(*nvn)++] = 0;       /* 5 バイトの表は偶数の位置しか指せない */
         nv[*nvn] = t;
         *(uint16_t*)(nv + *nvn + 1) = n;
         *(uint16_t*)(nv + *nvn + 3) = (uint16_t)bn;
         *(uint16_t*)(nv + *nvn + 5) = (uint16_t)bn;
         *(uint16_t*)(nv + *nvn + 7) = 0;
         memcpy(nv + *nvn + 9, b, bn);
-        *(uint32_t*)(nm + q + 2) = *nvn;
+        ment_set(nm, q, *nvn);
         *nvn += 9 + bn;
     }
 }
@@ -513,7 +534,72 @@ static void build_heaps(const char *dir, const char *gd, uint32_t key, const gam
 }
 
 static int g_built;
-static char g_mapcopy[MAX_PATH], g_volcopy[MAX_PATH];
+static char g_mapcopy[MAX_PATH], g_volcopy[MAX_PATH], g_mmapcopy[MAX_PATH], g_mvolcopy[MAX_PATH];
+/* QG3: メッセージだけの表と巻（MESSAGE.MAP / RESOURCE.MSG）の写し。訳のあるメッセージを巻の末尾に足す */
+static int build_msgvol(const char *dir, const char *gd, uint32_t key, const game_t *gm)
+{
+    char mp[MAX_PATH], vp[MAX_PATH];
+    uint8_t *map, *vol, *nv, *nm;
+    uint32_t mn, vn, nvn, cap, p;
+    const uint8_t *ms = msec_of(gm->id);
+    int ok;
+    wsprintfA(mp, "%sMESSAGE.MAP", dir);
+    wsprintfA(vp, "%sRESOURCE.MSG", dir);
+    map = read_all(mp, &mn);
+    vol = read_all(vp, &vn);
+    if (!map || !vol) { free(map); free(vol); return 0; }
+    wsprintfA(g_mmapcopy, "%s\\%08X_%u_MESSAGE.MAP", gd, key, mn);
+    wsprintfA(g_mvolcopy, "%s\\%08X_%u_RESOURCE.MSG", gd, key, vn);
+    if (file_exists(g_mmapcopy) && file_exists(g_mvolcopy)) { free(map); free(vol); return 1; }
+    cap = vn * 4 + 4u * 1024 * 1024;
+    nv = (uint8_t*)malloc(cap);
+    nm = (uint8_t*)malloc(mn);
+    memcpy(nv, vol, vn);
+    memcpy(nm, map, mn);
+    nvn = vn;
+    p = 0;
+    while (p + 3 <= mn && map[p] != 0xff) {
+        uint8_t t = map[p];
+        uint16_t o = *(const uint16_t*)(map + p + 1), e = *(const uint16_t*)(map + p + 4);
+        uint32_t q;
+        if (t == 0x8f)
+            for (q = o; q + MSTEP <= e; q += MSTEP) {
+                uint16_t num = *(const uint16_t*)(map + q);
+                uint32_t off = ment_get(map, q), rl = 0;
+                uint8_t *res = NULL;
+                if (!msg_of(ms, num) || off + 9 > vn) continue;
+                {
+                    uint16_t pl = *(const uint16_t*)(vol + off + 3), ul = *(const uint16_t*)(vol + off + 5), me = *(const uint16_t*)(vol + off + 7);
+                    uint8_t *raw = (uint8_t*)malloc(ul + 16);
+                    int got = -1;
+                    if (off + 9 + pl <= vn) {
+                        if (me == 0) { memcpy(raw, vol + off + 9, ul); got = ul; }
+                        else if (me >= 18 && me <= 20) got = blast_mem(vol + off + 9, pl, raw, ul);
+                    }
+                    if (got == ul) res = make_msg(raw, ul, msg_of(ms, num), &rl);
+                    else dbg("msg %u: cannot unpack (method %u)\n", num, me);
+                    free(raw);
+                }
+                if (res && rl < 0xfff0 && nvn + 10 + rl < cap) {
+                    if (nvn & 1) nv[nvn++] = 0;
+                    nv[nvn] = t;
+                    *(uint16_t*)(nv + nvn + 1) = num;
+                    *(uint16_t*)(nv + nvn + 3) = (uint16_t)rl;
+                    *(uint16_t*)(nv + nvn + 5) = (uint16_t)rl;
+                    *(uint16_t*)(nv + nvn + 7) = 0;
+                    memcpy(nv + nvn + 9, res, rl);
+                    ment_set(nm, q, nvn);
+                    nvn += 9 + rl;
+                }
+                free(res);
+            }
+        p += 3;
+    }
+    ok = write_all(g_mvolcopy, nv, nvn) && write_all(g_mmapcopy, nm, mn);
+    dbg("messages built %s (%u -> %u)\n", g_mvolcopy, vn, nvn);
+    free(nv); free(nm); free(map); free(vol);
+    return ok;
+}
 static void load_fonts_from(const uint8_t *map, uint32_t mn, const uint8_t *vol, uint32_t vn)
 {
     uint32_t p = 0;
@@ -522,9 +608,9 @@ static void load_fonts_from(const uint8_t *map, uint32_t mn, const uint8_t *vol,
         uint16_t o = *(const uint16_t*)(map + p + 1), e = *(const uint16_t*)(map + p + 4);
         uint32_t q;
         if (t == 0x87)
-            for (q = o; q + 6 <= e; q += 6) {
+            for (q = o; q + MSTEP <= e; q += MSTEP) {
                 uint16_t num = *(const uint16_t*)(map + q);
-                uint32_t off = *(const uint32_t*)(map + q + 2) & 0x0fffffffu;
+                uint32_t off = ment_get(map, q) & 0x0fffffffu;
                 if (off + 9 <= vn && vol[off + 7] == 0 && vol[off + 8] == 0) {
                     uint16_t ul = *(const uint16_t*)(vol + off + 5);
                     if (off + 9 + ul <= vn) font_w_set(num, vol + off + 9, ul);
@@ -542,6 +628,7 @@ static int build_resources(const char *dir, const game_t *gm)
     uint32_t key = g_blob_crc;
     if (g_built) return g_built > 0;
     g_built = -1;
+    g_m5 = gm->m5;
     wsprintfA(mp, "%sRESOURCE.MAP", dir);
     wsprintfA(vp, "%sRESOURCE.000", dir);
     map = read_all(mp, &mn);
@@ -551,7 +638,7 @@ static int build_resources(const char *dir, const game_t *gm)
     CreateDirectoryA(gd, NULL);
     wsprintfA(g_mapcopy, "%s\\%08X_%u_RESOURCE.MAP", gd, key, mn);
     wsprintfA(g_volcopy, "%s\\%08X_%u_RESOURCE.000", gd, key, vn);
-    if (file_exists(g_mapcopy) && file_exists(g_volcopy)) {
+    if (file_exists(g_mapcopy) && file_exists(g_volcopy) && (!gm->msgvol || build_msgvol(dir, gd, key, gm))) {
         uint32_t a, b;
         uint8_t *m2 = read_all(g_mapcopy, &a), *v2 = read_all(g_volcopy, &b);
         if (m2 && v2) load_fonts_from(m2, a, v2, b);
@@ -576,6 +663,12 @@ static int build_resources(const char *dir, const game_t *gm)
             do { wsprintfA(old, "%s\\%s", gd, fd.cFileName); DeleteFileA(old); } while (FindNextFileA(fh, &fd));
             FindClose(fh);
         }
+        wsprintfA(pat, "%s\\????????_*_MESSAGE.MAP", gd);
+        fh = FindFirstFileA(pat, &fd);
+        if (fh != INVALID_HANDLE_VALUE) {
+            do { wsprintfA(old, "%s\\%s", gd, fd.cFileName); DeleteFileA(old); } while (FindNextFileA(fh, &fd));
+            FindClose(fh);
+        }
         wsprintfA(pat, "%s\\????????_*.SCR", gd);
         fh = FindFirstFileA(pat, &fd);
         if (fh != INVALID_HANDLE_VALUE) {
@@ -595,9 +688,9 @@ static int build_resources(const char *dir, const game_t *gm)
         uint16_t o = *(const uint16_t*)(map + p + 1), e = *(const uint16_t*)(map + p + 4);
         uint32_t q;
         if (t == 0x87 || t == 0x8f)
-            for (q = o; q + 6 <= e; q += 6) {
+            for (q = o; q + MSTEP <= e; q += MSTEP) {
                 uint16_t num = *(const uint16_t*)(map + q);
-                uint32_t ent = *(const uint32_t*)(map + q + 2), off = ent & 0x0fffffffu, rl = 0;
+                uint32_t ent = ment_get(map, q), off = ent & 0x0fffffffu, rl = 0;
                 const uint8_t *res = NULL;
                 uint8_t *tmp = NULL;
                 if (ent >> 28) continue;                         /* 別の巻（この作品には無い） */
@@ -615,14 +708,15 @@ static int build_resources(const char *dir, const game_t *gm)
                     } else dbg("res %02x %u: cannot unpack (method %u)\n", t, num, me);
                     free(raw);
                 }
-                if (res && rl < 0xfff0 && nvn + 9 + rl < cap && nvn < 0x0fffffffu) {
+                if (res && rl < 0xfff0 && nvn + 10 + rl < cap && nvn < 0x0fffffffu) {
+                    if (g_m5 && (nvn & 1)) nv[nvn++] = 0;
                     nv[nvn] = t;
                     *(uint16_t*)(nv + nvn + 1) = num;
                     *(uint16_t*)(nv + nvn + 3) = (uint16_t)rl;
                     *(uint16_t*)(nv + nvn + 5) = (uint16_t)rl;
                     *(uint16_t*)(nv + nvn + 7) = 0;
                     memcpy(nv + nvn + 9, res, rl);
-                    *(uint32_t*)(nm + q + 2) = nvn;
+                    ment_set(nm, q, nvn);
                     if (t == 0x87) font_w_set(num, res, rl);
                     nvn += 9 + rl;
                 }
@@ -631,6 +725,7 @@ static int build_resources(const char *dir, const game_t *gm)
         p += 3;
     }
     build_heaps(dir, gd, key, gm, map, mn, vol, vn, nv, &nvn, cap, nm);
+    if (gm->msgvol && !build_msgvol(dir, gd, key, gm)) dbg("messages: build failed\n");
     if (!write_all(g_volcopy, nv, nvn) || !write_all(g_mapcopy, nm, mn)) { free(nv); free(nm); free(map); free(vol); return 0; }
     free(nv); free(nm); free(map); free(vol);
     g_built = 1;
@@ -901,11 +996,15 @@ static int patch_interp(uint8_t *b, uint32_t n)
     PAT(P_GL_END[]) = {0x5e,0x8b,0xe5,0x5d,0xcb};
     /* RTextWidth の |f番号| : shl bx,1; mov bx,[bx+textFonts] */
     PAT(P_TF[]) = {0x3c,0x39,0x77,0x05,0x83,0xf9,0x01,0x77,0xe2,0xd1,0xe3,0x8b,0x9f,-1,-1};
+    /* QG3 の StdChar: push bp; mov bp,sp; add sp,-0c; push si/di/es; mov [bp-0a],ax; mov si,[thePort]; ...（字はスタックに置く） */
+    PAT(P_SC_HEAD2[]) = {0x55,0x8b,0xec,0x83,0xc4,0xf4,0x56,0x57,0x06,0x89,0x46,0xf6,0x8b,0x36,-1,-1,0x8b,0x54,0x1c,0x8b,0x5c,0x1a,0x89,0x5e,0xf8,
+                         0x8b,0x7c,0x12,0x03,0x7c,0x06,0x89,0x3e,-1,-1,0xd1,0xe7,0x8b,0xbd,-1,-1,0x8b,0x5c,0x14,0x03,0x5c,0x08,0x89,0x1e,-1,-1};
     uint32_t hdr;
-    int h, k, g, e, tf;
+    int h, h2 = -1, k, g, e, tf;
     if (n < 0x400 || b[0] != 'M' || b[1] != 'Z' || !pick_callbacks()) return 0;
     hdr = (uint32_t)(*(const uint16_t*)(b + 8)) * 16;
     h = find_pat(b, n, P_SC_HEAD, sizeof P_SC_HEAD / 2, hdr, n);
+    if (h < 0) h = h2 = find_pat(b, n, P_SC_HEAD2, sizeof P_SC_HEAD2 / 2, hdr, n);
     k = find_pat(b, n, P_SC_HOOK, sizeof P_SC_HOOK / 2, hdr, n);
     g = find_pat(b, n, P_GL, sizeof P_GL / 2, hdr, n);
     if (h < 0 || k < 0 || g < 0 || k < h || k - h > 0x100) { dbg("interp: pattern not found %d %d %d\n", h, k, g); return 0; }
@@ -913,9 +1012,15 @@ static int patch_interp(uint8_t *b, uint32_t n)
     tf = find_pat(b, n, P_TF, sizeof P_TF / 2, hdr, n);
     if (e < 0 || tf < 0) { dbg("interp: GetLongest end / textFonts not found %d %d\n", e, tf); return 0; }
     g_v_tfonts = *(const uint16_t*)(b + tf + 13);
-    g_v_port = *(const uint16_t*)(b + h + 8);
-    g_v_y = *(const uint16_t*)(b + h + 0x1c);
-    g_v_x = *(const uint16_t*)(b + h + 0x2c);
+    if (h2 >= 0) {
+        g_v_port = *(const uint16_t*)(b + h + 14);
+        g_v_y = *(const uint16_t*)(b + h + 0x21);
+        g_v_x = *(const uint16_t*)(b + h + 0x31);
+    } else {
+        g_v_port = *(const uint16_t*)(b + h + 8);
+        g_v_y = *(const uint16_t*)(b + h + 0x1c);
+        g_v_x = *(const uint16_t*)(b + h + 0x2c);
+    }
     g_gl_ret = (uint16_t)(e + 4 - g);
     k += 17;
     put_cb(b + k, CB_CHAR);
@@ -1003,14 +1108,14 @@ static const char *interp_path(const char *orig, const game_t *gm, char *buf)
     wsprintfA(buf, "%s\\%s", g_dir, gm->id);
     CreateDirectoryA(buf, NULL);
     wsprintfA(buf, "%s\\%s\\%08X_%u_%s", g_dir, gm->id, key, n, bn);
-    if (gm->sci0) {                   /* LZEXE を戻してから差し込む */
+    if (gm->lz) {                     /* LZEXE を戻してから差し込む */
         uint32_t un;
         uint8_t *u = unlzexe(b, n, &un);
         free(b);
         if (!u) { dbg("interp0: not LZEXE 0.91\n"); return NULL; }
         b = u; n = un;
-        if (!patch_interp0(b, n)) { free(b); return NULL; }
-    } else if (!patch_interp(b, n)) { free(b); return NULL; }
+    }
+    if (gm->sci0 ? !patch_interp0(b, n) : !patch_interp(b, n)) { free(b); return NULL; }
     if (!file_exists(buf)) {   /* 前の版の写しを消してから書く */
         char pat[MAX_PATH], old[MAX_PATH];
         WIN32_FIND_DATAA fd;
@@ -1044,9 +1149,10 @@ static FILE *__cdecl hook_fopen(const char *name, const char *mode)
         int is_msg = l > 4 && !_stricmp(bn + l - 4, ".MSG") && isdigit((unsigned char)bn[0]);
         int is_hs = l > 4 && (!_stricmp(bn + l - 4, ".HEP") || !_stricmp(bn + l - 4, ".SCR")) && isdigit((unsigned char)bn[0]);
         int is_font = !_stricmp(bn, "FONT.000");
+        int is_mv = !_stricmp(bn, "MESSAGE.MAP") || !_stricmp(bn, "RESOURCE.MSG");
         int is_exe = 0, i;
         for (i = 0; i < (int)NGAMES; i++) if (!_stricmp(bn, GAMES[i].exe)) is_exe = 1;
-        if (!is_map && !is_vol && !is_msg && !is_hs && !is_exe && !is_font) return real_fopen(name, mode);
+        if (!is_map && !is_vol && !is_msg && !is_hs && !is_exe && !is_font && !is_mv) return real_fopen(name, mode);
     }
     dir_of(name, dir);
     gm = game_of_dir(dir);
@@ -1065,6 +1171,8 @@ static FILE *__cdecl hook_fopen(const char *name, const char *mode)
         pp = NULL;
     } else if (!_stricmp(bn, "RESOURCE.MAP") || !_stricmp(bn, "RESOURCE.000")) {
         if (build_resources(dir, gm)) pp = !_stricmp(bn, "RESOURCE.MAP") ? g_mapcopy : g_volcopy;
+    } else if (!_stricmp(bn, "MESSAGE.MAP") || !_stricmp(bn, "RESOURCE.MSG")) {
+        if (gm->msgvol && build_resources(dir, gm) && g_mmapcopy[0]) pp = !_stricmp(bn, "MESSAGE.MAP") ? g_mmapcopy : g_mvolcopy;
     } else if (!_stricmp(bn, gm->exe)) {
         pp = interp_path(name, gm, buf);
         if (pp && !install_callbacks()) pp = NULL;

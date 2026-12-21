@@ -391,7 +391,7 @@ static void hires_frame(uint32_t *o, uint32_t pitch4)
 }
 /* ------------------------------------------------------------ 画像の中の文字（Darklands の方式）
  * 'I' 節: u32 件数, {u16 x, y, w, h; u8 字の色1 最小, 最大, 字の色2 最小, 最大, 字の色3 最小, 最大, 大きさ,
- *          旗（1 左寄せ, 2 太字）, 描く色（0 なら字の色1 で多い色）, 0; 型[(w*h+7)/8]; u16 長さ; 本文（\n で改行）}
+ *          旗（1 左寄せ, 2 太字, 4 網かけの地）, 描く色（0 なら字の色1 で多い色）, 0; 型[(w*h+7)/8]; u16 長さ; 本文（\n で改行）}
  * 範囲の中で字の色の点の並びが型とほぼ同じなら、英字を地の色で消して、日本語（東雲 16）を描く */
 static void img_glyph(uint32_t *o, uint32_t pitch4, int ox, int oy, int sc, const uint16_t *rows, int gw, uint32_t col)
 {
@@ -472,7 +472,7 @@ static void img_draw(uint32_t *o, uint32_t pitch4)
                         for (dl = 1; dl < 16 && xl < 0; dl++) if (x0 + x - dl >= 0 && !img_t(g_F[y0 + y][x0 + x - dl], e)) xl = x0 + x - dl;
                         for (dr2 = 1; dr2 < 16 && xr < 0; dr2++) if (x0 + x + dr2 < SW && !img_t(g_F[y0 + y][x0 + x + dr2], e)) xr = x0 + x + dr2;
                         /* 色は出力の画面（ビデオメモリで読むのが遅い）でなく、拡大前の画面と色表から */
-                        if (g_sci0) {   /* 16 色の網かけ: 偶奇の同じ、近い字でない点の色をそのまま（網の目を保つ） */
+                        if (g_sci0 || (fl & 4)) {   /* 網かけ（16 色の地、無効のボタンの市松）: 偶奇の同じ、近い字でない点の色をそのまま（網の目を保つ） */
                             int p2 = -1;
                             for (dl = 2; dl < 24 && p2 < 0; dl += 2) {
                                 if (x0 + x - dl >= 0 && !img_t(g_F[y0 + y][x0 + x - dl], e)) p2 = x0 + x - dl;
